@@ -11,7 +11,6 @@ import {
   Save,
   Package,
   Hash,
-  Layers,
   CheckCircle,
   AlertCircle,
   ChevronUp,
@@ -20,7 +19,7 @@ import {
 
 const EMPTY_FORM: ItemInput = {
   partNo: "", partName: "", plan: "",
-  qtyPerBox: 30, boxCount: 1, lot: "", slipNo: "", deliveryDate: "",
+  totalQty: 30, lot: "", slipNo: "",
 };
 
 /* ------------------------------------------------------------------ */
@@ -105,29 +104,16 @@ function ItemModal({
               </div>
             </div>
 
-            {/* Qty per Box */}
+            {/* Total quantity */}
             <div>
-              <label>Qty per Box (pcs)</label>
-              <div style={{ position: "relative" }}>
-                <Layers size={14} style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
-                <input type="number" min={1} required value={form.qtyPerBox} onChange={e => setForm({ ...form, qtyPerBox: +e.target.value })} style={{ paddingLeft: "32px" }} />
-              </div>
+              <label>Jumlah Qty (pcs) <span style={{ color: "#ef4444" }}>*</span></label>
+              <input type="number" min={1} required value={form.totalQty} onChange={e => setForm({ ...form, totalQty: +e.target.value })} />
             </div>
 
-            {/* Box Count */}
-            <div>
-              <label>Jumlah Box</label>
-              <input type="number" min={1} required value={form.boxCount} onChange={e => setForm({ ...form, boxCount: +e.target.value })} />
-            </div>
-
-            {/* Slip and delivery schedule */}
+            {/* Slip */}
             <div>
               <label>No. Slip</label>
               <input type="text" value={form.slipNo} onChange={e => setForm({ ...form, slipNo: e.target.value })} placeholder="cth: 264210009467" />
-            </div>
-            <div>
-              <label>Jadwal Kirim</label>
-              <input type="datetime-local" value={form.deliveryDate} onChange={e => setForm({ ...form, deliveryDate: e.target.value })} />
             </div>
             {/* Lot */}
             <div>
@@ -137,12 +123,11 @@ function ItemModal({
           </div>
 
           {/* Summary */}
-          {form.partNo && form.boxCount > 0 && (
+          {form.partNo && form.totalQty > 0 && (
             <div style={{ background: "#eff6ff", borderRadius: "10px", padding: "12px 14px", border: "1px solid #bfdbfe", display: "flex", alignItems: "center", gap: "8px" }}>
               <CheckCircle size={15} color="#0E3B8F" />
               <span style={{ fontSize: "13px", color: "#0E3B8F" }}>
-                Tersedia <strong>{form.boxCount} barcode box</strong> untuk dicetak bagi{" "}
-                <strong>{form.partNo}</strong> — total <strong>{form.qtyPerBox * form.boxCount} pcs</strong>
+                Total <strong>{form.totalQty} pcs</strong> untuk <strong>{form.partNo}</strong>. Jumlah box dipilih saat cetak barcode.
               </span>
             </div>
           )}
@@ -262,8 +247,7 @@ export default function ItemsPage() {
   );
 
   /* Summary stats */
-  const totalBox = items.reduce((s, i) => s + i.boxCount, 0);
-  const totalQty = items.reduce((s, i) => s + i.qtyPerBox * i.boxCount, 0);
+  const totalQty = items.reduce((s, i) => s + i.totalQty, 0);
 
   return (
     <div style={{ padding: "24px", maxWidth: "1200px", animation: "fadeIn 0.3s ease-out" }}>
@@ -290,9 +274,9 @@ export default function ItemsPage() {
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px" }}>
         <div>
-          <h1 style={{ fontSize: "22px", fontWeight: 800, color: "#0f172a" }}>Data Item & Jadwal</h1>
+          <h1 style={{ fontSize: "22px", fontWeight: 800, color: "#0f172a" }}>Data Item</h1>
           <p style={{ color: "#94a3b8", fontSize: "13px", marginTop: "2px" }}>
-            Kelola semua item pengiriman — QR code dibuat otomatis
+            Simpan data part dan total pcs. Jumlah box serta jadwal kirim diatur saat cetak barcode.
           </p>
         </div>
         <button
@@ -304,10 +288,9 @@ export default function ItemsPage() {
       </div>
 
       {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "12px", marginBottom: "20px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "12px", marginBottom: "20px" }}>
         {[
           { label: "Total Item", value: String(items.length), color: "#0E3B8F" },
-          { label: "Total Box", value: String(totalBox), color: "#F28C00" },
           { label: "Total Qty", value: String(totalQty) + " pcs", color: "#a855f7" },
         ].map((s, i) => (
           <div key={i} style={{ background: "white", borderRadius: "12px", padding: "14px 16px", boxShadow: "0 1px 4px rgba(0,0,0,0.07)" }}>
@@ -340,8 +323,7 @@ export default function ItemsPage() {
                   { key: "partNo",    label: "Part No" },
                   { key: "partName",  label: "Nama Part" },
                   { key: "plan",      label: "Plan" },
-                  { key: "qtyPerBox", label: "Qty/Box" },
-                  { key: "boxCount",  label: "Jml Box" },
+                  { key: "totalQty", label: "Total Qty" },
                   { key: "lot",       label: "Lot No." },
                 ].map(col => (
                   <th
@@ -363,7 +345,7 @@ export default function ItemsPage() {
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: "48px", textAlign: "center", color: "#94a3b8" }}>
+                  <td colSpan={6} style={{ padding: "48px", textAlign: "center", color: "#94a3b8" }}>
                     <Package size={36} color="#e2e8f0" style={{ margin: "0 auto 10px", display: "block" }} />
                     Tidak ada item ditemukan
                   </td>
@@ -394,17 +376,9 @@ export default function ItemsPage() {
                     {item.plan || "—"}
                   </td>
 
-                  {/* Qty per box */}
+                  {/* Total quantity */}
                   <td style={{ padding: "12px 14px", fontSize: "13px", color: "#1e293b", fontWeight: 600 }}>
-                    {item.qtyPerBox} pcs
-                  </td>
-
-                  {/* Box count */}
-                  <td style={{ padding: "12px 14px" }}>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-                      <span style={{ fontSize: "14px", fontWeight: 800, color: "#0f172a" }}>{item.boxCount}</span>
-                      <span style={{ fontSize: "10px", color: "#94a3b8" }}>{item.qtyPerBox * item.boxCount} pcs</span>
-                    </div>
+                    {item.totalQty} pcs
                   </td>
 
                   {/* Lot */}
@@ -444,7 +418,7 @@ export default function ItemsPage() {
         {/* Table footer */}
         <div style={{ padding: "12px 20px", borderTop: "1px solid #f1f5f9", display: "flex", justifyContent: "space-between", alignItems: "center", background: "#fafbff" }}>
           <span style={{ fontSize: "12px", color: "#94a3b8" }}>
-            Menampilkan {filtered.length} item · Total {totalBox} box · {totalQty} pcs
+            Menampilkan {filtered.length} item · Total {totalQty} pcs
           </span>
           <button
             onClick={() => { setEditItem(null); setModalOpen(true); }}

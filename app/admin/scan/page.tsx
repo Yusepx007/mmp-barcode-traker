@@ -279,7 +279,7 @@ export default function ScanPage() {
             <div>
               <div style={{ fontWeight: 700, fontSize: "15px", color: "#0f172a" }}>Log Barang Keluar</div>
               <div style={{ color: "#94a3b8", fontSize: "12px" }}>
-                {scanned.length} item tercatat hari ini
+                {scanned.length} scan tercatat
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -373,7 +373,7 @@ export default function ScanPage() {
             }}
           >
             <div style={{ fontSize: "13px", color: "#64748b" }}>
-              Total hari ini: <strong style={{ color: "#0f172a" }}>{totalKeluar.toLocaleString()} pcs</strong> dari{" "}
+              Total tercatat: <strong style={{ color: "#0f172a" }}>{totalKeluar.toLocaleString()} pcs</strong> dari{" "}
               <strong style={{ color: "#0f172a" }}>{boxKeluar} box</strong>
             </div>
             

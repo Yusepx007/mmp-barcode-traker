@@ -96,15 +96,7 @@ export default function DashboardPage() {
   });
   const totalKeluar = outgoing.reduce((sum, record) => sum + record.qty, 0);
   const qtyHariIni = outgoing.filter((record) => dayKey(new Date(record.scannedAt)) === dayKey(today)).reduce((sum, record) => sum + record.qty, 0);
-  const boxesByPart = new Map<string, number>();
-  items.forEach((item) => boxesByPart.set(item.partNo.replace(/\s/g, "").toUpperCase(), item.boxCount));
-  const keluarByPart = new Map<string, Set<number>>();
-  outgoing.forEach((record) => {
-    const key = record.partNo.replace(/\s/g, "").toUpperCase();
-    if (!keluarByPart.has(key)) keluarByPart.set(key, new Set());
-    keluarByPart.get(key)?.add(record.boxNumber);
-  });
-  const boxTersedia = Array.from(boxesByPart, ([partNo, count]) => Math.max(0, count - (keluarByPart.get(partNo)?.size ?? 0))).reduce((sum, count) => sum + count, 0);
+  const totalQtyTerdaftar = items.reduce((sum, item) => sum + item.totalQty, 0);
   const destinations = new Map<string, number>();
   outgoing.forEach((record) => destinations.set(record.destination, (destinations.get(record.destination) ?? 0) + record.qty));
   const pieData = Array.from(destinations, ([name, value]) => ({ name, value }));
@@ -118,7 +110,7 @@ export default function DashboardPage() {
         <h1 style={{ fontSize: "22px", fontWeight: 800, color: "#0f172a" }}>Dashboard</h1>
         <div style={{ color: "#94a3b8", fontSize: "13px", marginTop: "2px", display: "flex", alignItems: "center", gap: "6px" }}>
           <Calendar size={13} />
-          {todayLabel} · Ringkasan dari data lokal
+          {todayLabel} · Ringkasan data pengiriman
         </div>
       </div>
 
@@ -147,8 +139,8 @@ export default function DashboardPage() {
         />
         <StatCard
           icon={Layers}
-          label="Total Box Aktif"
-          value={boxTersedia.toLocaleString("id-ID")}
+          label="Total Qty Terdaftar"
+          value={`${totalQtyTerdaftar.toLocaleString("id-ID")} pcs`}
           color="#22c55e"
           bg="#f0fdf4"
         />

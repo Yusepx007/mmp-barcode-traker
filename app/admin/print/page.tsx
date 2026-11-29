@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useSyncExternalStore } from "react";
+import { useState, useCallback, useEffect, useSyncExternalStore } from "react";
 import { getItemsSnapshot, getServerItemsSnapshot, subscribeItems } from "../../lib/items-store";
 import QRCodeLib from "qrcode";
 import { QRCodeSVG } from "qrcode.react";
@@ -17,11 +17,9 @@ interface Part {
   partName: string;
   plan: string;
   destination: string;
-  boxes: number;
   qty: number;
   lot: string;
   slipNo: string;
-  deliveryDate: string;
 }
 
 
@@ -32,7 +30,6 @@ type LabelSize = "A4" | "A5";
 interface LabelSettings {
   labelSize: LabelSize;
   perPage: PerPage;
-  startBox: number;
   labelCount: number;
 }
 
@@ -77,10 +74,16 @@ function trackingUrl(code: string): string {
   return `${window.location.origin}/b/${encodeURIComponent(code)}`;
 }
 
+function toDateTimeInput(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 async function buildPrintHTML(part: Part, settings: LabelSettings, codes: string[]): Promise<string> {
   const { cols, rows, h, qr, fs } = labelDims(settings.perPage, settings.labelSize);
-  if (settings.startBox < 1 || settings.startBox > part.boxes || settings.labelCount < 1 || settings.startBox + settings.labelCount - 1 > part.boxes) {
-    throw new Error("Rentang box di luar jumlah box part.");
+  if (settings.labelCount < 1 || settings.labelCount > part.qty) {
+    throw new Error("Jumlah box harus antara 1 dan total pcs.");
   }
 
   // Each box needs its own QR so its scan code matches the printed code.
@@ -90,14 +93,14 @@ async function buildPrintHTML(part: Part, settings: LabelSettings, codes: string
     )
   );
 
-  const makeLabel = (num: number): string => {
-    const svg = qrCache[num - settings.startBox] ?? "";
+  const makeLabel = (index: number): string => {
+    const svg = qrCache[index] ?? "";
     return `
 <div class="label">
   <div class="pt">PT MITRA METAL PERKASA</div>
   <div class="item">${part.partName}</div>
   <div class="qr">${svg}</div>
-  <div class="code">${codes[num - settings.startBox]}</div>
+  <div class="code">${codes[index]}</div>
 </div>`;
   };
 
@@ -110,7 +113,7 @@ async function buildPrintHTML(part: Part, settings: LabelSettings, codes: string
     pageNum++;
     const cells: string[] = [];
     for (let i = 0; i < settings.perPage && boxIdx < settings.labelCount; i++, boxIdx++) {
-      cells.push(makeLabel(settings.startBox + boxIdx));
+      cells.push(makeLabel(boxIdx));
     }
     // Pad with empty cells so grid stays intact
     while (cells.length < settings.perPage) {
@@ -213,7 +216,7 @@ ${pages}
 /* ------------------------------------------------------------------ */
 /*  Label preview card (screen only)                                     */
 /* ------------------------------------------------------------------ */
-function LabelPreviewCard({ part, boxNum }: { part: Part; boxNum: number }) {
+function LabelPreviewCard({ part, boxNum, pcs }: { part: Part; boxNum: number; pcs: number }) {
   const code = `${part.barcodePrefix}${String(boxNum).padStart(4, "0")}`;
   return (
     <div style={{ border: "1.5px solid #0E3B8F", borderRadius: "8px", padding: "8px", background: "white", display: "flex", flexDirection: "column", alignItems: "center", gap: "5px" }}>
@@ -223,6 +226,7 @@ function LabelPreviewCard({ part, boxNum }: { part: Part; boxNum: number }) {
       <div style={{ fontSize: "7px", fontWeight: 600, color: "#475569", textAlign: "center", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {part.partName}
       </div>
+      <div style={{ fontSize: "7px", color: "#64748b" }}>{pcs} pcs · Box {boxNum}</div>
       <div style={{ width: "52px", height: "52px", border: "1px solid #e2e8f0", borderRadius: "4px", display: "flex", alignItems: "center", justifyContent: "center", background: "#f8fafc" }}>
         <QRCodeSVG value={trackingUrl(code)} size={36} fgColor="#0E3B8F" />
       </div>
@@ -243,16 +247,17 @@ export default function PrintPage() {
     partName: item.partName,
     plan: item.plan,
     destination: "",
-    boxes: item.boxCount,
-    qty: item.qtyPerBox,
+    qty: item.totalQty,
     lot: item.lot,
     slipNo: item.slipNo,
-    deliveryDate: item.deliveryDate,
   }));
   const [selectedPart, setSelectedPart] = useState<Part | null>(null);
   const [printDestination, setPrintDestination] = useState("");
+  const [printSchedule, setPrintSchedule] = useState("");
+  const [batchExists, setBatchExists] = useState(false);
+  const [scheduleLocked, setScheduleLocked] = useState(false);
   const [search, setSearch] = useState("");
-  const [settings, setSettings] = useState<LabelSettings>({ labelSize: "A4", perPage: 10, startBox: 1, labelCount: 1 });
+  const [settings, setSettings] = useState<LabelSettings>({ labelSize: "A4", perPage: 10, labelCount: 1 });
   const [printing, setPrinting] = useState(false);
   const [printError, setPrintError] = useState("");
 
@@ -260,6 +265,27 @@ export default function PrintPage() {
     p.partNo.toLowerCase().includes(search.toLowerCase()) ||
     p.partName.toLowerCase().includes(search.toLowerCase())
   );
+
+  useEffect(() => {
+    if (!selectedPart) return;
+    let active = true;
+    void createClient()
+      .from("barcodes")
+      .select("total_box, destination, delivery_at")
+      .eq("item_id", selectedPart.id)
+      .order("box_number", { ascending: true })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active || !data) return;
+        setBatchExists(true);
+        setScheduleLocked(Boolean(data.delivery_at));
+        setPrintDestination(data.destination);
+        setPrintSchedule(toDateTimeInput(data.delivery_at));
+        setSettings((current) => ({ ...current, labelCount: data.total_box }));
+      });
+    return () => { active = false; };
+  }, [selectedPart?.id]);
 
   const { cols } = labelDims(settings.perPage, settings.labelSize);
   const previewCount = Math.min(settings.labelCount, settings.perPage);
@@ -270,16 +296,25 @@ export default function PrintPage() {
       setPrintError("Tujuan wajib diisi sebelum barcode dicetak.");
       return;
     }
+    if (!printSchedule) {
+      setPrintError("Jadwal kirim wajib diisi sebelum barcode dicetak.");
+      return;
+    }
     setPrinting(true);
     setPrintError("");
     try {
       const { data, error } = await createClient().rpc("prepare_barcodes", {
         p_item_id: selectedPart.id,
         p_destination: printDestination.trim(),
-        p_start_box: settings.startBox,
-        p_box_count: settings.labelCount,
+        p_total_boxes: settings.labelCount,
+        p_delivery_at: new Date(printSchedule).toISOString(),
       });
-      if (error) throw error;
+      if (error) {
+        if (error.message.toLowerCase().includes("locked")) {
+          throw new Error("Barcode untuk part ini sudah dibuat. Cetak ulang dengan tujuan, jumlah box, dan jadwal yang sama.");
+        }
+        throw error;
+      }
       const barcodeRows = data as Array<{ code: string }>;
       if (barcodeRows.length !== settings.labelCount) throw new Error("Jumlah barcode yang disiapkan tidak sesuai.");
       const html = await buildPrintHTML(
@@ -346,12 +381,12 @@ export default function PrintPage() {
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "280px", overflowY: "auto" }}>
                 {filtered.map((p, i) => (
-                <button key={i} onClick={() => { setSelectedPart(p); setPrintDestination(""); setSettings(current => ({ ...current, startBox: 1, labelCount: 1 })); }}
+                <button key={i} onClick={() => { if (selectedPart?.id === p.id) return; setSelectedPart(p); setBatchExists(false); setScheduleLocked(false); setPrintDestination(""); setPrintSchedule(""); setSettings(current => ({ ...current, labelCount: 1 })); }}
                   style={{ background: selectedPart?.partNo === p.partNo ? "#eff6ff" : "#f8fafc", border: `1.5px solid ${selectedPart?.partNo === p.partNo ? "#0E3B8F" : "#e2e8f0"}`, borderRadius: "10px", padding: "10px 12px", textAlign: "left", cursor: "pointer" }}>
                   <div style={{ fontWeight: 700, fontSize: "13px", color: "#0E3B8F", fontFamily: "monospace" }}>{p.partNo}</div>
                   <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px", lineHeight: 1.3 }}>{p.partName}</div>
                   <div style={{ marginTop: "6px" }}>
-                    <span style={{ background: "#dbeafe", color: "#1d4ed8", padding: "2px 7px", borderRadius: "999px", fontSize: "10px", fontWeight: 600 }}>{p.boxes} box</span>
+                    <span style={{ background: "#dbeafe", color: "#1d4ed8", padding: "2px 7px", borderRadius: "999px", fontSize: "10px", fontWeight: 600 }}>{p.qty} pcs</span>
                   </div>
                 </button>
               ))}
@@ -367,48 +402,39 @@ export default function PrintPage() {
 
               <div style={{ marginBottom: "12px" }}>
                 <label htmlFor="print-destination" style={{ marginBottom: "6px" }}>Tujuan</label>
-                <input id="print-destination" type="text" required value={printDestination} onChange={(event) => setPrintDestination(event.target.value)} placeholder="Ketik tujuan, contoh: PLANT 2" />
+                <input id="print-destination" type="text" required disabled={batchExists} value={printDestination} onChange={(event) => setPrintDestination(event.target.value)} placeholder="Ketik tujuan, contoh: PLANT 2" />
               </div>
 
-              {/* Box selection */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "12px" }}>
-                <div>
-                  <label htmlFor="start-box" style={{ marginBottom: "6px" }}>Mulai dari box</label>
-                  <input
-                    id="start-box"
-                    type="number"
-                    min={1}
-                    max={selectedPart.boxes}
-                    value={settings.startBox}
-                    onChange={(event) => {
-                      const value = Number(event.target.value);
-                      if (!Number.isInteger(value)) return;
-                      const startBox = Math.max(1, Math.min(value, selectedPart.boxes));
-                      setSettings((current) => ({
-                        ...current,
-                        startBox,
-                        labelCount: Math.min(current.labelCount, selectedPart.boxes - startBox + 1),
-                      }));
-                    }}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="label-count" style={{ marginBottom: "6px" }}>Jumlah box</label>
-                  <input
-                    id="label-count"
-                    type="number"
-                    min={1}
-                    max={selectedPart.boxes - settings.startBox + 1}
-                    value={settings.labelCount}
-                    onChange={(event) => {
-                      const value = Number(event.target.value);
-                      if (!Number.isInteger(value)) return;
-                      setSettings((current) => ({
-                        ...current,
-                        labelCount: Math.max(1, Math.min(value, selectedPart.boxes - current.startBox + 1)),
-                      }));
-                    }}
-                  />
+              <div style={{ marginBottom: "12px" }}>
+                <label htmlFor="print-schedule" style={{ marginBottom: "6px" }}>Jadwal kirim</label>
+                <input id="print-schedule" type="datetime-local" required disabled={scheduleLocked} value={printSchedule} onChange={(event) => setPrintSchedule(event.target.value)} />
+              </div>
+
+              {/* Number of boxes is chosen when printing */}
+              <div style={{ marginBottom: "12px" }}>
+                <label htmlFor="label-count" style={{ marginBottom: "6px" }}>Jumlah box yang dicetak</label>
+                <input
+                  id="label-count"
+                  type="number"
+                  min={1}
+                  max={selectedPart.qty}
+                  disabled={batchExists}
+                  value={settings.labelCount}
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    if (!Number.isInteger(value)) return;
+                    setSettings((current) => ({
+                      ...current,
+                      labelCount: Math.max(1, Math.min(value, selectedPart.qty)),
+                    }));
+                  }}
+                />
+                <div style={{ fontSize: "11px", color: "#64748b", marginTop: "5px" }}>
+                  {batchExists
+                    ? scheduleLocked
+                      ? "Batch barcode sudah ada. Cetak ulang memakai tujuan, jumlah box, jadwal, dan kode yang sama."
+                      : "Barcode lama sudah ada. Tujuan dan jumlah box tetap; isi jadwal kirim untuk melengkapi data."
+                    : `Total ${selectedPart.qty} pcs dibagi ke ${settings.labelCount} box; sisa pcs masuk ke box terakhir.`}
                 </div>
               </div>
               {/* Kertas */}
@@ -467,6 +493,11 @@ export default function PrintPage() {
               {printError}
             </div>
           )}
+          {selectedPart && !printError && (
+            <div role="note" style={{ color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: "8px", padding: "10px 12px", marginBottom: "12px", fontSize: "12px" }}>
+              Cetak barcode belum mencatat barang keluar. Setelah barang benar-benar dikirim, scan ulang barcode di menu Barang Keluar agar status dan grafik diperbarui.
+            </div>
+          )}
           {selectedPart ? (
             <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px", padding: "16px", flex: 1, minHeight: "400px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "10px", marginBottom: "12px", borderBottom: "1px dashed #cbd5e1" }}>
@@ -479,9 +510,12 @@ export default function PrintPage() {
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: "8px", marginBottom: "12px" }}>
-                  {Array.from({ length: previewCount }).map((_, idx) => (
-                    <LabelPreviewCard key={idx} part={{ ...selectedPart, destination: printDestination.trim() }} boxNum={settings.startBox + idx} />
-                ))}
+                  {Array.from({ length: previewCount }).map((_, idx) => {
+                    const baseQty = Math.floor(selectedPart.qty / settings.labelCount);
+                    const remainder = selectedPart.qty % settings.labelCount;
+                    const pcs = idx === settings.labelCount - 1 ? baseQty + remainder : baseQty;
+                    return <LabelPreviewCard key={idx} part={{ ...selectedPart, destination: printDestination.trim() }} boxNum={idx + 1} pcs={pcs} />;
+                  })}
               </div>
 
               <div style={{ textAlign: "center", fontSize: "12px", color: "#94a3b8", padding: "8px" }}>

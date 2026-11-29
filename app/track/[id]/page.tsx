@@ -99,7 +99,7 @@ export default function TrackPage() {
         <article style={{ background: "white", borderRadius: 18, padding: 18, boxShadow: "0 4px 18px #0f172a12" }}>
           <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
             <span style={{ borderRadius: 999, background: "#fff7ed", color: "#c65d00", padding: "5px 10px", fontSize: 11, fontWeight: 700 }}>BOX {data.box_number} / {data.total_box}</span>
-            <span style={{ borderRadius: 999, background: outgoing ? "#dcfce7" : "#e0f2fe", color: outgoing ? "#15803d" : "#0369a1", padding: "5px 10px", fontSize: 11, fontWeight: 700 }}>{outgoing ? "Barang keluar" : "Dalam gudang"}</span>
+            {outgoing && <span style={{ borderRadius: 999, background: "#dcfce7", color: "#15803d", padding: "5px 10px", fontSize: 11, fontWeight: 700 }}>Barang keluar</span>}
           </div>
           <h1 style={{ margin: 0, color: "#0f172a", fontSize: 19, lineHeight: 1.3 }}>{data.part_name}</h1>
           <div style={{ color: "#0e3b8f", fontWeight: 700, fontSize: 13, marginTop: 5 }}>{data.part_no}</div>

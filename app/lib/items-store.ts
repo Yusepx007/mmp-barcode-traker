@@ -6,11 +6,9 @@ export interface Item {
   partNo: string;
   partName: string;
   plan: string;
-  qtyPerBox: number;
-  boxCount: number;
+  totalQty: number;
   lot: string;
   slipNo: string;
-  deliveryDate: string;
 }
 
 export type ItemInput = Omit<Item, "id" | "barcodePrefix">;
@@ -21,11 +19,9 @@ type ItemRow = {
   part_no: string;
   part_name: string;
   plan: string;
-  qty_per_box: number;
-  box_count: number;
+  total_qty: number;
   lot_no: string;
   slip_no: string;
-  delivery_at: string | null;
 };
 
 const EMPTY_ITEMS: Item[] = [];
@@ -36,20 +32,15 @@ let loadError = "";
 const listeners = new Set<() => void>();
 
 function fromRow(row: ItemRow): Item {
-  const deliveryDate = row.delivery_at ? new Date(row.delivery_at) : null;
   return {
     id: row.id,
     barcodePrefix: row.barcode_prefix,
     partNo: row.part_no,
     partName: row.part_name,
     plan: row.plan,
-    qtyPerBox: row.qty_per_box,
-    boxCount: row.box_count,
+    totalQty: row.total_qty,
     lot: row.lot_no,
     slipNo: row.slip_no,
-    deliveryDate: deliveryDate
-      ? new Date(deliveryDate.getTime() - deliveryDate.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-      : "",
   };
 }
 
@@ -58,11 +49,9 @@ function toRow(item: ItemInput) {
     part_no: item.partNo.trim(),
     part_name: item.partName.trim(),
     plan: item.plan.trim(),
-    qty_per_box: item.qtyPerBox,
-    box_count: item.boxCount,
+    total_qty: item.totalQty,
     lot_no: item.lot.trim(),
     slip_no: item.slipNo.trim(),
-    delivery_at: item.deliveryDate ? new Date(item.deliveryDate).toISOString() : null,
   };
 }
 
@@ -80,7 +69,7 @@ export async function refreshItems() {
     try {
       const { data, error } = await createClient()
         .from("items")
-        .select("id, barcode_prefix, part_no, part_name, plan, qty_per_box, box_count, lot_no, slip_no, delivery_at")
+        .select("id, barcode_prefix, part_no, part_name, plan, total_qty, lot_no, slip_no")
         .order("created_at", { ascending: false });
       if (error) throw error;
       currentItems = (data as ItemRow[]).map(fromRow);
