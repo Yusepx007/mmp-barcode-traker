@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { getItemsSnapshot, getServerItemsSnapshot, subscribeItems, updateItems, type Item } from "../../lib/items-store";
+import { createItem, deleteItem as deleteItemFromDb, getItemsSnapshot, getServerItemsSnapshot, subscribeItems, updateItem, type Item, type ItemInput } from "../../lib/items-store";
 import {
   Plus,
   Search,
@@ -18,7 +18,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 
-const EMPTY_FORM: Omit<Item, "id"> = {
+const EMPTY_FORM: ItemInput = {
   partNo: "", partName: "", plan: "",
   qtyPerBox: 30, boxCount: 1, lot: "", slipNo: "", deliveryDate: "",
 };
@@ -31,9 +31,9 @@ function ItemModal({
   onClose,
   onSave,
 }: {
-  item: Omit<Item, "id"> & { id?: string };
+  item: ItemInput & Partial<Pick<Item, "id" | "barcodePrefix">>;
   onClose: () => void;
-  onSave: (data: Omit<Item, "id">) => boolean;
+  onSave: (data: Omit<Item, "id" | "barcodePrefix">) => Promise<{ ok: boolean; error?: string }>;
 }) {
   const [form, setForm] = useState({ ...item });
   const [saveError, setSaveError] = useState("");
@@ -41,9 +41,10 @@ function ItemModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const { id: _id, ...rest } = form as Item;
+    const { id: _id, barcodePrefix: _prefix, ...rest } = form as Item;
     void _id;
-    setSaveError(onSave(rest) ? "" : "Part No sudah terdaftar. Gunakan Part No yang berbeda agar barcode tidak tertukar.");
+    void _prefix;
+    void onSave(rest).then((result) => setSaveError(result.ok ? "" : result.error ?? "Item gagal disimpan."));
   };
 
   return (
@@ -226,27 +227,32 @@ export default function ItemsPage() {
     setTimeout(() => setToast(null), 2500);
   };
 
-  const handleSave = (data: Omit<Item, "id">) => {
+  const handleSave = async (data: Omit<Item, "id" | "barcodePrefix">) => {
     const normalizedPartNo = data.partNo.replace(/\s/g, "").toUpperCase();
     const duplicate = items.some((item) => item.id !== editItem?.id && item.partNo.replace(/\s/g, "").toUpperCase() === normalizedPartNo);
-    if (duplicate) return false;
+    if (duplicate) return { ok: false, error: "Part No sudah terdaftar. Gunakan Part No yang berbeda agar barcode tidak tertukar." };
+    const result = editItem ? await updateItem(editItem.id, data) : await createItem(data);
+    if (!result.ok) return { ok: false, error: result.error };
     if (editItem) {
-      updateItems(prev => prev.map(i => i.id === editItem.id ? { ...data, id: editItem.id } : i));
       showToast("Item berhasil diperbarui!");
     } else {
-      updateItems(prev => [...prev, { ...data, id: Date.now().toString() }]);
       showToast("Item berhasil ditambahkan ke daftar cetak.");
     }
     setModalOpen(false);
     setEditItem(null);
-    return true;
+    return { ok: true };
   };
 
   const handleDelete = () => {
     if (!deleteItem) return;
-    updateItems(prev => prev.filter(i => i.id !== deleteItem.id));
-    showToast(`Part ${deleteItem.partNo} berhasil dihapus.`);
-    setDeleteItem(null);
+    void deleteItemFromDb(deleteItem.id).then((result) => {
+      if (!result.ok) {
+        showToast("Item memiliki barcode atau tidak dapat dihapus.");
+        return;
+      }
+      showToast(`Part ${deleteItem.partNo} berhasil dihapus.`);
+      setDeleteItem(null);
+    });
   };
 
   const SortIcon = ({ field }: { field: keyof Item }) => (

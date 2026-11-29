@@ -4,6 +4,7 @@ import { useState, useCallback, useSyncExternalStore } from "react";
 import { getItemsSnapshot, getServerItemsSnapshot, subscribeItems } from "../../lib/items-store";
 import QRCodeLib from "qrcode";
 import { QRCodeSVG } from "qrcode.react";
+import { createClient } from "../../lib/supabase/client";
 import {
   Printer, Search,
   Package, FileText, Settings2,
@@ -11,6 +12,7 @@ import {
 
 interface Part {
   id: string;
+  barcodePrefix: string;
   partNo: string;
   partName: string;
   plan: string;
@@ -71,27 +73,11 @@ function labelDims(perPage: PerPage, labelSize: LabelSize = "A4") {
 /* ------------------------------------------------------------------ */
 /*  Build print HTML — box labels only, no pallet page                   */
 /* ------------------------------------------------------------------ */
-function trackingUrl(part: Part, boxNumber: number): string {
-  const slug = part.partNo.replace(/\s/g, "");
-  const code = `${slug}${String(boxNumber).padStart(4, "0")}`;
-  const query = new URLSearchParams({
-    partNo: part.partNo,
-    partName: part.partName,
-    plan: part.plan,
-    destination: part.destination,
-    qty: String(part.qty),
-    totalQty: String(part.qty * part.boxes),
-    totalBox: String(part.boxes),
-    lot: part.lot,
-    slipNo: part.slipNo,
-    deliveryDate: part.deliveryDate,
-    boxNumber: String(boxNumber),
-  });
-  return `https://mmp-track.co.id/b/${encodeURIComponent(code)}?${query.toString()}`;
+function trackingUrl(code: string): string {
+  return `${window.location.origin}/b/${encodeURIComponent(code)}`;
 }
 
-async function buildPrintHTML(part: Part, settings: LabelSettings): Promise<string> {
-  const slug = part.partNo.replace(/\s/g, "");
+async function buildPrintHTML(part: Part, settings: LabelSettings, codes: string[]): Promise<string> {
   const { cols, rows, h, qr, fs } = labelDims(settings.perPage, settings.labelSize);
   if (settings.startBox < 1 || settings.startBox > part.boxes || settings.labelCount < 1 || settings.startBox + settings.labelCount - 1 > part.boxes) {
     throw new Error("Rentang box di luar jumlah box part.");
@@ -100,19 +86,18 @@ async function buildPrintHTML(part: Part, settings: LabelSettings): Promise<stri
   // Each box needs its own QR so its scan code matches the printed code.
   const qrCache = await Promise.all(
     Array.from({ length: settings.labelCount }, (_, index) =>
-      makeQRSvg(trackingUrl(part, settings.startBox + index))
+      makeQRSvg(trackingUrl(codes[index]))
     )
   );
 
   const makeLabel = (num: number): string => {
-    const code = `${slug}${String(num).padStart(4, "0")}`;
     const svg = qrCache[num - settings.startBox] ?? "";
     return `
 <div class="label">
   <div class="pt">PT MITRA METAL PERKASA</div>
   <div class="item">${part.partName}</div>
   <div class="qr">${svg}</div>
-  <div class="code">${code}</div>
+  <div class="code">${codes[num - settings.startBox]}</div>
 </div>`;
   };
 
@@ -229,8 +214,7 @@ ${pages}
 /*  Label preview card (screen only)                                     */
 /* ------------------------------------------------------------------ */
 function LabelPreviewCard({ part, boxNum }: { part: Part; boxNum: number }) {
-  const slug = part.partNo.replace(/\s/g, "");
-  const code = `${slug}${String(boxNum).padStart(4, "0")}`;
+  const code = `${part.barcodePrefix}${String(boxNum).padStart(4, "0")}`;
   return (
     <div style={{ border: "1.5px solid #0E3B8F", borderRadius: "8px", padding: "8px", background: "white", display: "flex", flexDirection: "column", alignItems: "center", gap: "5px" }}>
       <div style={{ fontSize: "7px", fontWeight: 800, color: "#0E3B8F", letterSpacing: "0.3px" }}>
@@ -240,7 +224,7 @@ function LabelPreviewCard({ part, boxNum }: { part: Part; boxNum: number }) {
         {part.partName}
       </div>
       <div style={{ width: "52px", height: "52px", border: "1px solid #e2e8f0", borderRadius: "4px", display: "flex", alignItems: "center", justifyContent: "center", background: "#f8fafc" }}>
-        <QRCodeSVG value={trackingUrl(part, boxNum)} size={36} fgColor="#0E3B8F" />
+        <QRCodeSVG value={trackingUrl(code)} size={36} fgColor="#0E3B8F" />
       </div>
       <div style={{ fontSize: "8px", fontWeight: 900, color: "#0E3B8F", fontFamily: "monospace" }}>{code}</div>
     </div>
@@ -254,6 +238,7 @@ export default function PrintPage() {
   const storedItems = useSyncExternalStore(subscribeItems, getItemsSnapshot, getServerItemsSnapshot);
   const partList: Part[] = storedItems.map((item) => ({
     id: item.id,
+    barcodePrefix: item.barcodePrefix,
     partNo: item.partNo,
     partName: item.partName,
     plan: item.plan,
@@ -288,7 +273,20 @@ export default function PrintPage() {
     setPrinting(true);
     setPrintError("");
     try {
-      const html = await buildPrintHTML({ ...selectedPart, destination: printDestination.trim() }, settings);
+      const { data, error } = await createClient().rpc("prepare_barcodes", {
+        p_item_id: selectedPart.id,
+        p_destination: printDestination.trim(),
+        p_start_box: settings.startBox,
+        p_box_count: settings.labelCount,
+      });
+      if (error) throw error;
+      const barcodeRows = data as Array<{ code: string }>;
+      if (barcodeRows.length !== settings.labelCount) throw new Error("Jumlah barcode yang disiapkan tidak sesuai.");
+      const html = await buildPrintHTML(
+        { ...selectedPart, destination: printDestination.trim() },
+        settings,
+        barcodeRows.map((row) => row.code),
+      );
       const old = document.getElementById("__mmp_print_frame__");
       if (old) old.remove();
 
@@ -322,8 +320,8 @@ export default function PrintPage() {
         cleanupPrintFrame();
       };
       iframe.src = url;
-    } catch {
-      setPrintError("QR gagal dibuat. Coba cetak lagi.");
+    } catch (error) {
+      setPrintError(error instanceof Error ? error.message : "QR gagal dibuat. Coba cetak lagi.");
       setPrinting(false);
     }
   }, [selectedPart, printDestination, settings, printing]);

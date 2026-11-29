@@ -1,4 +1,7 @@
+import { createClient } from "./supabase/client";
+
 export interface OutgoingRecord {
+  id: string;
   code: string;
   partNo: string;
   partName: string;
@@ -8,77 +11,72 @@ export interface OutgoingRecord {
   scannedAt: string;
 }
 
-export const OUTGOING_STORAGE_KEY = "mmp-barcode-outgoing";
+type OutgoingRow = {
+  barcode_code: string;
+  scanned_at: string;
+  barcodes: {
+    part_no: string;
+    part_name: string;
+    destination: string;
+    qty: number;
+    box_number: number;
+  };
+};
 
-let records: OutgoingRecord[] = [];
-let initialized = false;
+const EMPTY_RECORDS: OutgoingRecord[] = [];
+let records = EMPTY_RECORDS;
+let loaded = false;
+let loading: Promise<void> | undefined;
 const listeners = new Set<() => void>();
-const emptyRecords: OutgoingRecord[] = [];
 
-function readStorage() {
-  if (initialized) return;
-  initialized = true;
-  if (typeof window === "undefined") return;
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(OUTGOING_STORAGE_KEY) ?? "[]");
-    if (Array.isArray(parsed)) records = parsed as OutgoingRecord[];
-  } catch {
-    records = [];
-  }
-}
-
-function handleStorage(event: StorageEvent) {
-  if (event.key !== OUTGOING_STORAGE_KEY) return;
-  try {
-    records = event.newValue ? JSON.parse(event.newValue) as OutgoingRecord[] : [];
-  } catch {
-    records = [];
-  }
-  listeners.forEach((listener) => listener());
+export async function refreshOutgoing() {
+  if (loading) return loading;
+  loading = (async () => {
+    try {
+      const { data, error } = await createClient()
+        .from("outgoing_scans")
+        .select("id, barcode_code, scanned_at, barcodes!inner(part_no, part_name, destination, qty, box_number)")
+        .order("scanned_at", { ascending: false });
+      if (error) throw error;
+      records = ((data ?? []) as unknown as (OutgoingRow & { id: string })[]).map((row) => ({
+        id: row.id,
+        code: row.barcode_code,
+        partNo: row.barcodes.part_no,
+        partName: row.barcodes.part_name,
+        destination: row.barcodes.destination,
+        qty: row.barcodes.qty,
+        boxNumber: row.barcodes.box_number,
+        scannedAt: row.scanned_at,
+      }));
+      loaded = true;
+    } catch {
+      records = EMPTY_RECORDS;
+    } finally {
+      loading = undefined;
+      listeners.forEach((listener) => listener());
+    }
+  })();
+  return loading;
 }
 
 export function subscribeOutgoing(listener: () => void) {
-  readStorage();
   listeners.add(listener);
-  if (typeof window !== "undefined") window.addEventListener("storage", handleStorage);
-  return () => {
-    listeners.delete(listener);
-    if (typeof window !== "undefined") window.removeEventListener("storage", handleStorage);
-  };
+  if (typeof window !== "undefined" && !loaded) void refreshOutgoing();
+  return () => listeners.delete(listener);
 }
 
 export function getOutgoingSnapshot() {
-  readStorage();
   return records;
 }
 
 export function getServerOutgoingSnapshot() {
-  return emptyRecords;
+  return EMPTY_RECORDS;
 }
 
-export function addOutgoing(record: OutgoingRecord) {
-  readStorage();
-  if (records.some((item) => item.code.replace(/\s/g, "").toUpperCase() === record.code.replace(/\s/g, "").toUpperCase())) return false;
-  records = [record, ...records];
-  if (typeof window !== "undefined") window.localStorage.setItem(OUTGOING_STORAGE_KEY, JSON.stringify(records));
-  listeners.forEach((listener) => listener());
-  return true;
-}
-
-export function recordOutgoing(record: OutgoingRecord) {
-  const saved = addOutgoing(record);
-  if (saved && typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("mmp-barcode-outgoing", { detail: record }));
-    const channel = new BroadcastChannel("mmp-barcode-outgoing");
-    channel.postMessage(record);
-    channel.close();
-  }
-  return saved;
-}
-
-export function removeOutgoing(code: string) {
-  readStorage();
-  records = records.filter((item) => item.code !== code);
-  if (typeof window !== "undefined") window.localStorage.setItem(OUTGOING_STORAGE_KEY, JSON.stringify(records));
-  listeners.forEach((listener) => listener());
+export async function recordOutgoing(code: string) {
+  const { data, error } = await createClient().rpc("scan_outgoing", { p_barcode_code: code });
+  if (error) return { ok: false as const, error: error.message };
+  loaded = false;
+  await refreshOutgoing();
+  return { ok: true as const, barcode: data };
 }

@@ -4,10 +4,11 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, User, Eye, EyeOff, AlertCircle } from "lucide-react";
 import Image from "next/image";
+import { createClient } from "../../lib/supabase/client";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState("");
@@ -18,13 +19,16 @@ export default function AdminLoginPage() {
     setError("");
     setLoading(true);
 
-    // Simulate auth — in production, hit real API
-    await new Promise((r) => setTimeout(r, 800));
-
-    if (username === "admin" && password === "admin123") {
-      router.push("/admin/dashboard");
-    } else {
-      setError("Username atau password salah. Coba: admin / admin123");
+    try {
+      const { data, error: authError } = await createClient().auth.signInWithPassword({ email, password });
+      if (authError) throw authError;
+      if (data.user.app_metadata.role !== "admin") {
+        await createClient().auth.signOut();
+        throw new Error("Akun ini belum diberi akses admin. Hubungi administrator.");
+      }
+      router.replace("/admin/dashboard");
+    } catch (authError) {
+      setError(authError instanceof Error ? authError.message : "Login gagal. Periksa koneksi Supabase dan akun.");
       setLoading(false);
     }
   };
@@ -108,7 +112,7 @@ export default function AdminLoginPage() {
           {/* Username */}
           <div style={{ marginBottom: "18px" }}>
             <label style={{ color: "#374151", fontSize: "13px", fontWeight: 600, marginBottom: "6px", display: "block" }}>
-              Username
+              Email
             </label>
             <div style={{ position: "relative" }}>
               <div
@@ -124,10 +128,12 @@ export default function AdminLoginPage() {
                 <User size={16} />
               </div>
               <input
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Masukkan username"
+                type="email"
+                autoComplete="username"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="nama@perusahaan.co.id"
                 style={{
                   width: "100%",
                   border: "1.5px solid #e2e8f0",
@@ -257,7 +263,7 @@ export default function AdminLoginPage() {
         </form>
 
         <p style={{ textAlign: "center", color: "#94a3b8", fontSize: "12px", marginTop: "20px" }}>
-          Demo: username <strong>admin</strong>, password <strong>admin123</strong>
+          Gunakan akun admin yang dibuat di Supabase.
         </p>
       </div>
 

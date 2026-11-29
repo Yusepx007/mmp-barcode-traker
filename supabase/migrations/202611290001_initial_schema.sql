@@ -103,6 +103,22 @@ create policy "admins read outgoing scans"
 on public.outgoing_scans for select to authenticated
 using ((select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
 
+-- Let public tracking pages receive a box status change while they are open.
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+    and not exists (
+      select 1
+      from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = 'barcodes'
+    ) then
+    alter publication supabase_realtime add table public.barcodes;
+  end if;
+end;
+$$;
+
 -- Create or return the box barcode rows for the selected print range.
 -- Reprinting the same range and destination is safe; changing a destination
 -- after QR labels exist is rejected so old printed labels stay truthful.

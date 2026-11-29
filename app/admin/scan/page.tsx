@@ -10,10 +10,9 @@ import {
   Clock,
   TrendingUp,
   AlertCircle,
-  X,
   Search,
 } from "lucide-react";
-import { recordOutgoing, getOutgoingSnapshot, getServerOutgoingSnapshot, removeOutgoing, subscribeOutgoing } from "../../lib/outgoing-store";
+import { recordOutgoing, getOutgoingSnapshot, getServerOutgoingSnapshot, subscribeOutgoing } from "../../lib/outgoing-store";
 
 interface ScannedItem {
   id: string;
@@ -43,73 +42,46 @@ export default function ScanPage() {
     0
   );
   const boxKeluar = scanned.filter((s) => s.type === "box").length;
-  const handleScan = (code?: string) => {
+  const handleScan = async (code?: string) => {
     const rawCode = (code ?? manualCode).trim();
     if (!rawCode || scanning) return;
     setScanning(true);
     setScanError("");
+    let codeValue = rawCode;
+    try {
+      const url = new URL(rawCode);
+      codeValue = decodeURIComponent(url.pathname.match(/\/b\/([^/]+)/)?.[1] ?? rawCode);
+    } catch {
+      // Scanner may return the code directly instead of the full QR URL.
+    }
+    const normalizedCode = codeValue.replace(/\s/g, "").toUpperCase();
 
-    setTimeout(() => {
+    let result: Awaited<ReturnType<typeof recordOutgoing>>;
+    try {
+      result = await recordOutgoing(normalizedCode);
+    } catch (error) {
       setScanning(false);
-      let qrUrl: URL | undefined;
-      try { qrUrl = new URL(rawCode); } catch { qrUrl = undefined; }
-      const pathCode = qrUrl?.pathname.match(/\/b\/([^/]+)/)?.[1];
-      const c = decodeURIComponent(pathCode ?? rawCode).replace(/\s/g, "").toUpperCase();
-      const duplicate = outgoingRecords.some((item) => item.code.replace(/\s/g, "").toUpperCase() === c);
-      if (duplicate) {
-        setFlashResult("error");
-        setScanError("Barcode ini sudah tercatat keluar.");
-        setManualCode("");
-        setTimeout(() => setFlashResult(null), 2000);
-        return;
-      }
-
-      let storedItems: Array<{ partNo: string; partName: string; qtyPerBox: number; boxCount: number }> = [];
-      try {
-        const stored = localStorage.getItem("mmp-barcode-items");
-        if (stored) storedItems = JSON.parse(stored);
-      } catch {
-        storedItems = [];
-      }
-
-      const matchedItem = storedItems.find((item) => {
-        const prefix = item.partNo.replace(/\s/g, "").toUpperCase();
-        const suffix = c.slice(prefix.length);
-        return !qrUrl && prefix && c.startsWith(prefix) && /^\d{4}$/.test(suffix) && Number(suffix) >= 1 && Number(suffix) <= item.boxCount;
-      });
-
-      const qrParams = qrUrl?.searchParams;
-      const partNo = qrParams?.get("partNo") || matchedItem?.partNo;
-      const partName = qrParams?.get("partName") || matchedItem?.partName;
-      const destination = qrParams?.get("destination") || "";
-      const qty = Number(qrParams?.get("qty") || matchedItem?.qtyPerBox);
-      const boxNumber = Number(qrParams?.get("boxNumber") || (matchedItem ? c.slice(matchedItem.partNo.replace(/\s/g, "").length) : 0));
-
-      const prefix = partNo?.replace(/\s/g, "").toUpperCase() ?? "";
-      const suffix = c.slice(prefix.length);
-      if (!partNo || !partName || !destination || !Number.isFinite(qty) || qty < 1 || !Number.isInteger(boxNumber) || boxNumber < 1 || !prefix || !c.startsWith(prefix) || !/^\d{4}$/.test(suffix) || Number(suffix) !== boxNumber) {
-        setFlashResult("error");
-        setScanError("Barcode tidak cocok dengan data item. Periksa kode atau data item.");
-        setManualCode("");
-        setTimeout(() => setFlashResult(null), 2500);
-        return;
-      }
-
-      const saved = recordOutgoing({ code: c, partNo, partName, destination, qty, boxNumber, scannedAt: new Date().toISOString() });
-      if (!saved) {
-        setFlashResult("error");
-        setScanError("Barcode ini sudah tercatat keluar.");
-        setManualCode("");
-        setTimeout(() => setFlashResult(null), 2000);
-        return;
-      }
-      setFlashResult("success");
       setManualCode("");
-      setTimeout(() => setFlashResult(null), 2000);
-    }, 400);
+      setFlashResult("error");
+      setScanError(error instanceof Error ? error.message : "Koneksi database gagal.");
+      setTimeout(() => setFlashResult(null), 2500);
+      return;
+    }
+    setScanning(false);
+    setManualCode("");
+    if (!result.ok) {
+      setFlashResult("error");
+      setScanError(result.error.toLowerCase().includes("already") || result.error.includes("23505")
+        ? "Barcode ini sudah tercatat keluar."
+        : result.error.toLowerCase().includes("not found")
+          ? "Barcode tidak ditemukan di database."
+          : result.error);
+      setTimeout(() => setFlashResult(null), 2500);
+      return;
+    }
+    setFlashResult("success");
+    setTimeout(() => setFlashResult(null), 2000);
   };
-
-  const removeItem = (id: string) => removeOutgoing(id);
 
   return (
     <div style={{ padding: "24px", maxWidth: "1100px", animation: "fadeIn 0.3s ease-out" }}>
@@ -329,7 +301,7 @@ export default function ScanPage() {
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead style={{ position: "sticky", top: 0 }}>
                 <tr style={{ background: "#f8fafc" }}>
-                  {["Waktu", "Kode", "Part", "Tujuan", "Qty", ""].map((h) => (
+                  {["Waktu", "Kode", "Part", "Tujuan", "Qty"].map((h) => (
                     <th
                       key={h}
                       style={{
@@ -382,15 +354,6 @@ export default function ScanPage() {
                     </td>
                     <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
                       {item.qty.toLocaleString()} pcs
-                    </td>
-                    <td style={{ padding: "11px 14px" }}>
-                      <button
-                        onClick={() => removeItem(item.id)}
-                        style={{ background: "none", border: "none", cursor: "pointer", color: "#cbd5e1", padding: "2px", display: "flex" }}
-                        title="Hapus"
-                      >
-                        <X size={14} />
-                      </button>
                     </td>
                   </tr>
                 ))}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import {
   LayoutDashboard,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+import { createClient } from "../lib/supabase/client";
 
 const navItems = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/admin/dashboard" },
@@ -25,11 +26,44 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const router = useRouter();
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [authEmail, setAuthEmail] = useState("");
+
+  useEffect(() => {
+    if (pathname === "/admin/login") {
+      return;
+    }
+
+    let active = true;
+    const verifyAdmin = (user: { email?: string; app_metadata?: Record<string, unknown> } | null) => {
+      if (!active) return;
+      if (!user || user.app_metadata?.role !== "admin") {
+        router.replace("/admin/login");
+        return;
+      }
+      setAuthEmail(user.email ?? "");
+      setAuthReady(true);
+    };
+
+    try {
+      const supabase = createClient();
+      void supabase.auth.getUser().then(({ data }) => verifyAdmin(data.user));
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        verifyAdmin(session?.user ?? null);
+      });
+      return () => { active = false; subscription.unsubscribe(); };
+    } catch {
+      router.replace("/admin/login");
+      return () => { active = false; };
+    }
+  }, [pathname, router]);
 
   if (pathname === "/admin/login") return <>{children}</>;
+  if (!authReady) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "#64748b" }}>Memeriksa sesi admin...</div>;
 
-  const handleLogout = () => {
-    router.push("/login");
+  const handleLogout = async () => {
+    await createClient().auth.signOut();
+    router.replace("/admin/login");
   };
 
   const renderSidebar = () => (
@@ -111,7 +145,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             Admin MMP
           </div>
           <div style={{ color: "rgba(255,255,255,0.4)", fontSize: "11px" }}>
-            admin@mmp.co.id
+            {authEmail || "Akun Admin"}
           </div>
         </div>
         <button

@@ -9,6 +9,8 @@
 
 ```bash
 # Di folder ini
+cp .env.example .env.local
+# Isi URL dan publishable key dari Supabase ke .env.local
 npm run dev
 ```
 
@@ -21,7 +23,7 @@ Buka http://localhost:3000
 | URL | Siapa | Deskripsi |
 |-----|-------|-----------|
 | `/` | Publik | Landing page |
-| `/login` | Admin | Login form (user: `admin` / pass: `admin123`) |
+| `/login` | Admin | Login admin dengan email/password Supabase |
 | `/track/[id]` | Customer | Scan QR → lihat data box, tanpa login |
 | `/admin/dashboard` | Admin | Statistik, grafik barang keluar, tabel |
 | `/admin/items` | Admin | Tambah item & jadwal pengiriman |
@@ -30,10 +32,15 @@ Buka http://localhost:3000
 
 ---
 
+## Database Supabase
+
+Jalankan file SQL di `supabase/migrations/202611290001_initial_schema.sql` melalui Supabase SQL Editor. Buat akun admin melalui Authentication, lalu beri akun itu role `admin` pada `app_metadata` agar kebijakan RLS mengizinkan akses admin.
+
+Atur `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` di `.env.local` untuk lokal dan pada Environment Variables Vercel untuk deployment. Jangan gunakan atau mempublikasikan `service_role` key.
+
 ## Contoh URL Tracking
 
-- http://localhost:3000/track/67212SAA3002  
-- http://localhost:3000/track/67212SAA3001
+- http://localhost:3000/b/<kode-barcode>
 
 ---
 
