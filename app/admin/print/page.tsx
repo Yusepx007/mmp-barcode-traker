@@ -493,11 +493,6 @@ export default function PrintPage() {
               {printError}
             </div>
           )}
-          {selectedPart && !printError && (
-            <div role="note" style={{ color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: "8px", padding: "10px 12px", marginBottom: "12px", fontSize: "12px" }}>
-              Scan barcode di menu Verifikasi Barcode untuk memastikan kode dan tipe part terbaca benar. Proses ini hanya memeriksa data dan tidak mengubah stok.
-            </div>
-          )}
           {selectedPart ? (
             <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px", padding: "16px", flex: 1, minHeight: "400px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", paddingBottom: "10px", marginBottom: "12px", borderBottom: "1px dashed #cbd5e1" }}>

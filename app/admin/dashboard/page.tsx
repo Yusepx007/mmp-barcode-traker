@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
-import { ArrowRight, FileSpreadsheet, Package, ScanLine } from "lucide-react";
+import { ArrowRight, FileSpreadsheet, Package, Printer } from "lucide-react";
 import { getItemsSnapshot, getServerItemsSnapshot, subscribeItems } from "../../lib/items-store";
 
 export default function DashboardPage() {
@@ -13,7 +13,7 @@ export default function DashboardPage() {
     <div style={{ padding: 24, maxWidth: 1100, animation: "fadeIn 0.3s ease-out" }}>
       <header style={{ marginBottom: 24 }}>
         <h1 style={{ fontSize: 22, fontWeight: 800, color: "#0f172a" }}>Dashboard</h1>
-        <p style={{ color: "#64748b", fontSize: 13, marginTop: 4 }}>Ringkasan data item dan verifikasi barcode.</p>
+        <p style={{ color: "#64748b", fontSize: 13, marginTop: 4 }}>Ringkasan data item dan barcode.</p>
       </header>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginBottom: 20 }}>
@@ -29,13 +29,13 @@ export default function DashboardPage() {
       </div>
 
       <section style={{ background: "white", borderRadius: 14, padding: 22, boxShadow: "0 1px 4px rgba(0,0,0,0.07)" }}>
-        <div style={{ width: 46, height: 46, borderRadius: 12, background: "#fff7ed", display: "grid", placeItems: "center", marginBottom: 14 }}><ScanLine size={22} color="#ea8500" /></div>
-        <h2 style={{ color: "#0f172a", fontSize: 17, fontWeight: 800 }}>Pastikan tipe part sebelum disusun ke palet</h2>
+        <div style={{ width: 46, height: 46, borderRadius: 12, background: "#fff7ed", display: "grid", placeItems: "center", marginBottom: 14 }}><Printer size={22} color="#ea8500" /></div>
+        <h2 style={{ color: "#0f172a", fontSize: 17, fontWeight: 800 }}>Kelola item dan siapkan barcode</h2>
         <p style={{ color: "#64748b", fontSize: 13, lineHeight: 1.6, maxWidth: 680, marginTop: 6, marginBottom: 18 }}>
-          Pilih part yang seharusnya, lalu scan label barang. Sistem membaca detail barcode dan memberi tanda jika part yang discan berbeda.
+          Tambahkan data part satu per satu atau lewat Excel, lalu pilih item yang akan dicetak barcode-nya.
         </p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-          <Link href="/admin/scan" style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "#0E3B8F", color: "white", textDecoration: "none", borderRadius: 9, padding: "10px 15px", fontSize: 13, fontWeight: 700 }}>Mulai verifikasi <ArrowRight size={16} /></Link>
+          <Link href="/admin/print" style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "#0E3B8F", color: "white", textDecoration: "none", borderRadius: 9, padding: "10px 15px", fontSize: 13, fontWeight: 700 }}>Cetak Barcode <ArrowRight size={16} /></Link>
           <Link href="/admin/items" style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "white", color: "#0E3B8F", textDecoration: "none", border: "1px solid #cbd5e1", borderRadius: 9, padding: "10px 15px", fontSize: 13, fontWeight: 700 }}>Buka Data Item</Link>
         </div>
       </section>
