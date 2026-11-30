@@ -19,7 +19,7 @@ const navItems = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/admin/dashboard" },
   { label: "Data Item", icon: Plus, href: "/admin/items" },
   { label: "Cetak Barcode", icon: Printer, href: "/admin/print" },
-  { label: "Barang Keluar", icon: ScanLine, href: "/admin/scan" },
+  { label: "Verifikasi Barcode", icon: ScanLine, href: "/admin/scan" },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

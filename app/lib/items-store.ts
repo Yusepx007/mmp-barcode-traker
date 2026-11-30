@@ -111,6 +111,18 @@ export async function createItem(item: ItemInput) {
   }
 }
 
+export async function createItems(items: ItemInput[]) {
+  try {
+    const { error } = await createClient().from("items").insert(items.map(toRow));
+    if (error) throw error;
+    loaded = false;
+    await refreshItems();
+    return { ok: true as const };
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : "Gagal mengimpor item." };
+  }
+}
+
 export async function updateItem(id: string, item: ItemInput) {
   try {
     const { error } = await createClient().from("items").update(toRow(item)).eq("id", id);

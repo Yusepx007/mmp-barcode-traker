@@ -19,7 +19,6 @@ type BarcodeDetails = {
   lot_no: string;
   slip_no: string;
   delivery_at: string | null;
-  status: "in_warehouse" | "outgoing";
 };
 
 export default function TrackPage() {
@@ -37,7 +36,7 @@ export default function TrackPage() {
         const supabase = createClient();
         const { data: row, error: queryError } = await supabase
           .from("barcodes")
-          .select("code, part_no, part_name, plan, destination, qty, total_qty, total_box, box_number, lot_no, slip_no, delivery_at, status")
+          .select("code, part_no, part_name, plan, destination, qty, total_qty, total_box, box_number, lot_no, slip_no, delivery_at")
           .eq("code", code)
           .maybeSingle();
         if (queryError) throw queryError;
@@ -77,7 +76,6 @@ export default function TrackPage() {
     </main>
   );
 
-  const outgoing = data.status === "outgoing";
   const rows = [
     { icon: Factory, label: "Plan Code", value: data.plan || "—" },
     { icon: Factory, label: "Destination", value: data.destination },
@@ -99,7 +97,6 @@ export default function TrackPage() {
         <article style={{ background: "white", borderRadius: 18, padding: 18, boxShadow: "0 4px 18px #0f172a12" }}>
           <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
             <span style={{ borderRadius: 999, background: "#fff7ed", color: "#c65d00", padding: "5px 10px", fontSize: 11, fontWeight: 700 }}>BOX {data.box_number} / {data.total_box}</span>
-            {outgoing && <span style={{ borderRadius: 999, background: "#dcfce7", color: "#15803d", padding: "5px 10px", fontSize: 11, fontWeight: 700 }}>Barang keluar</span>}
           </div>
           <h1 style={{ margin: 0, color: "#0f172a", fontSize: 19, lineHeight: 1.3 }}>{data.part_name}</h1>
           <div style={{ color: "#0e3b8f", fontWeight: 700, fontSize: 13, marginTop: 5 }}>{data.part_no}</div>

@@ -495,7 +495,7 @@ export default function PrintPage() {
           )}
           {selectedPart && !printError && (
             <div role="note" style={{ color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: "8px", padding: "10px 12px", marginBottom: "12px", fontSize: "12px" }}>
-              Cetak barcode belum mencatat barang keluar. Setelah barang benar-benar dikirim, scan ulang barcode di menu Barang Keluar agar status dan grafik diperbarui.
+              Scan barcode di menu Verifikasi Barcode untuk memastikan kode dan tipe part terbaca benar. Proses ini hanya memeriksa data dan tidak mengubah stok.
             </div>
           )}
           {selectedPart ? (

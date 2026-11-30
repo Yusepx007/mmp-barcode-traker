@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { createItem, deleteItem as deleteItemFromDb, getItemsSnapshot, getServerItemsSnapshot, subscribeItems, updateItem, type Item, type ItemInput } from "../../lib/items-store";
+import { createItem, createItems, deleteItem as deleteItemFromDb, getItemsSnapshot, getServerItemsSnapshot, subscribeItems, updateItem, type Item, type ItemInput } from "../../lib/items-store";
 import {
   Plus,
   Search,
@@ -15,7 +15,182 @@ import {
   AlertCircle,
   ChevronUp,
   ChevronDown,
+  Download,
+  FileSpreadsheet,
+  Upload,
 } from "lucide-react";
+
+const EXCEL_HEADERS = ["Part No", "Nama Part", "Plan", "Total Qty (pcs)", "Lot No", "No. Slip"];
+
+type ImportProblem = { row: number; message: string };
+
+function normalizedHeader(value: unknown) {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function prepareImportedItems(rows: unknown[][], existing: Item[]) {
+  const columns = {
+    partNo: ["partno", "partnumber", "partnum", "itemno", "itemnumber", "kodepart", "nomorpart"],
+    partName: ["namapart", "partname", "partdescription", "partdesc", "itemdescription", "description"],
+    plan: ["plan", "plancode"],
+    qty: ["totalqtypcs", "totalqty", "totalquantity", "quantitypcs", "shipmentqty", "shippedqty", "shippingqty", "qtyshipped", "deliveryqty", "deliveryquantity", "totalshipmentqty", "qtypcs", "quantity", "qty", "pcs"],
+    lot: ["lot", "lotno", "lotnumber", "kdlotnumber"],
+    slip: ["slip", "slipno", "slipnumber", "slipnum"],
+  };
+  const headerIndex = rows.slice(0, 10).findIndex((row) => {
+    const candidateHeader = row.map(normalizedHeader);
+    return columns.partNo.some((name) => candidateHeader.includes(name))
+      && columns.partName.some((name) => candidateHeader.includes(name))
+      && columns.qty.some((name) => candidateHeader.includes(name));
+  });
+  if (headerIndex < 0) {
+    throw new Error("Kolom wajib belum dikenali. Gunakan template atau pastikan ada kolom Part No, Nama Part, dan Total Qty (pcs).");
+  }
+  const header = rows[headerIndex].map(normalizedHeader);
+  const findColumn = (names: string[]) => header.findIndex((value) => names.includes(value));
+  const indices = {
+    partNo: findColumn(columns.partNo), partName: findColumn(columns.partName),
+    plan: findColumn(columns.plan), qty: findColumn(columns.qty),
+    lot: findColumn(columns.lot), slip: findColumn(columns.slip),
+  };
+  if (indices.partNo < 0 || indices.partName < 0 || indices.qty < 0) {
+    throw new Error("Kolom wajib belum dikenali. Gunakan template atau pastikan ada kolom Part No, Nama Part, dan Total Qty (pcs).");
+  }
+
+  const seen = new Set(existing.map((item) => item.partNo.replace(/\s/g, "").toUpperCase()));
+  const imported: ItemInput[] = [];
+  const problems: ImportProblem[] = [];
+  let duplicateCount = 0;
+  rows.slice(headerIndex + 1).forEach((row, index) => {
+    const rowNumber = headerIndex + index + 2;
+    if (!row.some((cell) => String(cell ?? "").trim())) return;
+    const partNo = String(row[indices.partNo] ?? "").trim();
+    const partName = String(row[indices.partName] ?? "").trim();
+    if (!partNo && !partName) return;
+    const qtyText = String(row[indices.qty] ?? "").trim().replace(/,/g, "");
+    const totalQty = Number(qtyText);
+    if (!partNo || !partName || !Number.isInteger(totalQty) || totalQty < 1) {
+      problems.push({ row: rowNumber, message: "Part No, Nama Part, dan Qty pcs positif wajib diisi." });
+      return;
+    }
+    const normalizedPartNo = partNo.replace(/\s/g, "").toUpperCase();
+    if (seen.has(normalizedPartNo)) {
+      duplicateCount++;
+      return;
+    }
+    seen.add(normalizedPartNo);
+    imported.push({
+      partNo,
+      partName,
+      plan: String(row[indices.plan] ?? "").trim(),
+      totalQty,
+      lot: String(row[indices.lot] ?? "").trim(),
+      slipNo: String(row[indices.slip] ?? "").trim(),
+    });
+  });
+  if (imported.length > 1000) throw new Error("Maksimal impor 1.000 item per file. Bagi file menjadi beberapa bagian.");
+  return { imported, problems, duplicateCount };
+}
+
+function ItemImportModal({
+  existingItems,
+  onClose,
+  onImported,
+}: {
+  existingItems: Item[];
+  onClose: () => void;
+  onImported: (count: number) => void;
+}) {
+  const [fileName, setFileName] = useState("");
+  const [prepared, setPrepared] = useState<ItemInput[]>([]);
+  const [problems, setProblems] = useState<ImportProblem[]>([]);
+  const [duplicateCount, setDuplicateCount] = useState(0);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const downloadTemplate = async () => {
+    const XLSX = await import("xlsx");
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([EXCEL_HEADERS, ["67212SAA 3002", "PATCH R FR DOOR HINGE UP", "HPM 024WE", 60, "", "264210009467"]]);
+    XLSX.utils.book_append_sheet(workbook, sheet, "Data Item");
+    XLSX.writeFile(workbook, "template-data-item-mmp.xlsx");
+  };
+
+  const handleFile = async (file?: File) => {
+    if (!file) return;
+    setError("");
+    setPrepared([]);
+    setProblems([]);
+    setDuplicateCount(0);
+    if (file.size > 10 * 1024 * 1024) {
+      setError("Ukuran file maksimal 10 MB.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const XLSX = await import("xlsx");
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (!firstSheet) throw new Error("File Excel tidak memiliki sheet yang bisa dibaca.");
+      const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "", raw: true }) as unknown[][];
+      const result = prepareImportedItems(rows, existingItems);
+      setFileName(file.name);
+      setPrepared(result.imported);
+      setProblems(result.problems);
+      setDuplicateCount(result.duplicateCount);
+      if (!result.imported.length && !result.problems.length) setError("Tidak ada baris item baru untuk diimpor.");
+    } catch (readError) {
+      setError(readError instanceof Error ? readError.message : "File Excel gagal dibaca.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImport = async () => {
+    if (!prepared.length || busy) return;
+    setBusy(true);
+    setError("");
+    const result = await createItems(prepared);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error ?? "Item gagal diimpor.");
+      return;
+    }
+    onImported(prepared.length);
+  };
+
+  return (
+    <div role="presentation" onClick={(event) => event.target === event.currentTarget && !busy && onClose()} style={{ position: "fixed", inset: 0, zIndex: 210, background: "rgba(15,23,42,.5)", display: "grid", placeItems: "center", padding: 16 }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="import-title" style={{ width: "100%", maxWidth: 680, maxHeight: "90vh", overflowY: "auto", background: "white", borderRadius: 16, boxShadow: "0 24px 64px rgba(0,0,0,.25)", padding: 22 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 16 }}>
+          <div><h2 id="import-title" style={{ fontSize: 18, fontWeight: 800, color: "#0f172a" }}>Impor Data Item dari Excel</h2><p style={{ color: "#64748b", fontSize: 12, marginTop: 4 }}>Pilih file .xlsx atau .xls. Data dibaca di browser dan ditampilkan dulu sebelum disimpan.</p></div>
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Tutup" style={{ border: 0, borderRadius: 8, padding: 8, background: "#f1f5f9", color: "#64748b", cursor: "pointer" }}><X size={17} /></button>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 14 }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 13px", border: "1px solid #cbd5e1", borderRadius: 9, color: "#0E3B8F", fontSize: 13, fontWeight: 700, cursor: busy ? "wait" : "pointer" }}>
+            <Upload size={15} /> Pilih Excel
+            <input type="file" accept=".xlsx,.xls" disabled={busy} onChange={(event) => void handleFile(event.target.files?.[0])} style={{ display: "none" }} />
+          </label>
+          <button type="button" onClick={() => void downloadTemplate()} disabled={busy} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 13px", border: "1px solid #cbd5e1", borderRadius: 9, color: "#475569", background: "white", fontSize: 13, fontWeight: 600, cursor: "pointer" }}><Download size={15} /> Download template</button>
+          {fileName && <span style={{ color: "#64748b", fontSize: 12 }}>{fileName}</span>}
+        </div>
+        <div style={{ color: "#64748b", background: "#f8fafc", borderRadius: 9, padding: 12, fontSize: 12, lineHeight: 1.6, marginBottom: 14 }}>
+          Kolom wajib: <b>Part No</b>, <b>Nama Part</b>, dan <b>Total Qty (pcs)</b>. Plan, Lot No, dan No. Slip boleh kosong. Part No duplikat akan dilewati.
+        </div>
+        {(prepared.length > 0 || duplicateCount > 0 || problems.length > 0) && <div style={{ marginBottom: 14 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, color: "#334155", fontSize: 13, marginBottom: 8 }}><span><b>{prepared.length}</b> siap diimpor</span><span><b>{duplicateCount}</b> duplikat dilewati</span><span><b>{problems.length}</b> baris perlu diperbaiki</span></div>
+          {prepared.length > 0 && <div style={{ maxHeight: 180, overflow: "auto", border: "1px solid #e2e8f0", borderRadius: 8 }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}><thead style={{ position: "sticky", top: 0, background: "#f8fafc" }}><tr>{["Part No", "Nama Part", "Plan", "Qty"].map((header) => <th key={header} style={{ textAlign: "left", padding: 8, color: "#64748b" }}>{header}</th>)}</tr></thead><tbody>{prepared.slice(0, 8).map((item, index) => <tr key={`${item.partNo}-${index}`} style={{ borderTop: "1px solid #f1f5f9" }}><td style={{ padding: 8 }}>{item.partNo}</td><td style={{ padding: 8 }}>{item.partName}</td><td style={{ padding: 8 }}>{item.plan || "—"}</td><td style={{ padding: 8 }}>{item.totalQty}</td></tr>)}</tbody></table>{prepared.length > 8 && <div style={{ padding: 8, color: "#94a3b8", fontSize: 11 }}>dan {prepared.length - 8} item lainnya</div>}</div>}
+          {problems.length > 0 && <div style={{ color: "#b91c1c", fontSize: 11, marginTop: 8 }}>{problems.slice(0, 5).map((problem) => <div key={problem.row}>Baris {problem.row}: {problem.message}</div>)}{problems.length > 5 && <div>dan {problems.length - 5} baris lainnya bermasalah</div>}</div>}
+        </div>}
+        {error && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: 10, fontSize: 12, marginBottom: 12 }}>{error}</div>}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button type="button" onClick={onClose} disabled={busy} style={{ padding: "10px 16px", border: "1px solid #cbd5e1", borderRadius: 8, background: "white", color: "#64748b", fontWeight: 600, cursor: "pointer" }}>Batal</button>
+          <button type="button" onClick={() => void handleImport()} disabled={busy || prepared.length === 0} style={{ padding: "10px 16px", border: 0, borderRadius: 8, background: busy || !prepared.length ? "#94a3b8" : "#F28C00", color: "white", fontWeight: 700, cursor: busy || !prepared.length ? "not-allowed" : "pointer" }}>{busy ? "Memproses..." : `Impor ${prepared.length} Item`}</button>
+        </div>
+      </section>
+    </div>
+  );
+}
 
 const EMPTY_FORM: ItemInput = {
   partNo: "", partName: "", plan: "",
@@ -184,6 +359,7 @@ export default function ItemsPage() {
   const items = useSyncExternalStore(subscribeItems, getItemsSnapshot, getServerItemsSnapshot);
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editItem, setEditItem] = useState<Item | null>(null);
   const [deleteItem, setDeleteItem] = useState<Item | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -267,6 +443,13 @@ export default function ItemsPage() {
           onSave={handleSave}
         />
       )}
+      {importOpen && (
+        <ItemImportModal
+          existingItems={items}
+          onClose={() => setImportOpen(false)}
+          onImported={(count) => { setImportOpen(false); showToast(`${count} item berhasil diimpor.`); }}
+        />
+      )}
       {deleteItem && (
         <DeleteModal item={deleteItem} onClose={() => setDeleteItem(null)} onConfirm={handleDelete} />
       )}
@@ -279,12 +462,14 @@ export default function ItemsPage() {
             Simpan data part dan total pcs. Jumlah box serta jadwal kirim diatur saat cetak barcode.
           </p>
         </div>
-        <button
-          onClick={() => { setEditItem(null); setModalOpen(true); }}
-          style={{ background: "linear-gradient(135deg, #F28C00, #d97700)", color: "white", border: "none", borderRadius: "10px", padding: "11px 20px", fontSize: "14px", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: "8px", boxShadow: "0 4px 14px rgba(242,140,0,0.3)", flexShrink: 0 }}
-        >
-          <Plus size={17} /> Tambah Item
-        </button>
+        <div style={{ display: "flex", gap: 9, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <button type="button" onClick={() => setImportOpen(true)} style={{ background: "white", color: "#0E3B8F", border: "1px solid #cbd5e1", borderRadius: "10px", padding: "11px 14px", fontSize: "13px", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+            <FileSpreadsheet size={16} /> Impor Excel
+          </button>
+          <button type="button" onClick={() => { setEditItem(null); setModalOpen(true); }} style={{ background: "linear-gradient(135deg, #F28C00, #d97700)", color: "white", border: "none", borderRadius: "10px", padding: "11px 20px", fontSize: "14px", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: "8px", boxShadow: "0 4px 14px rgba(242,140,0,0.3)", flexShrink: 0 }}>
+            <Plus size={17} /> Tambah Item
+          </button>
+        </div>
       </div>
 
       {/* Stats */}

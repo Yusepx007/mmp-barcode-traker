@@ -1,393 +1,213 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import {
-  ScanLine,
-  CheckCircle,
-  Package,
-  QrCode,
-  ArrowRight,
-  Clock,
-  TrendingUp,
-  AlertCircle,
-  Search,
-} from "lucide-react";
-import { recordOutgoing, getOutgoingSnapshot, getServerOutgoingSnapshot, subscribeOutgoing } from "../../lib/outgoing-store";
+import { AlertTriangle, ArrowRight, CheckCircle, Package, ScanLine, Search, XCircle } from "lucide-react";
+import { createClient } from "../../lib/supabase/client";
+import { getItemsSnapshot, getServerItemsSnapshot, subscribeItems } from "../../lib/items-store";
 
-interface ScannedItem {
-  id: string;
+type ScannedProduct = {
   code: string;
   partNo: string;
   partName: string;
-  destination: string;
-  qty: number;
-  time: string;
-  type: "box";
+  plan: string;
+  qty?: number;
+  boxNumber?: number;
+  totalBox?: number;
+  slipNo: string;
+  expectedPartNo: string;
+  matches: boolean | null;
+  scannedAt: string;
+};
+
+function normalizePartNo(value: string) {
+  return value.trim().toUpperCase().replace(/\s+/g, " ");
+}
+
+function barcodeValue(rawValue: string) {
+  try {
+    const url = new URL(rawValue);
+    const trackingCode = url.pathname.match(/\/b\/([^/]+)/)?.[1];
+    if (trackingCode) return decodeURIComponent(trackingCode).replace(/\s/g, "").toUpperCase();
+  } catch {
+    // A scanner can return a plain barcode value instead of a URL.
+  }
+  return rawValue.trim().replace(/\s/g, "").toUpperCase();
 }
 
 export default function ScanPage() {
-  const outgoingRecords = useSyncExternalStore(subscribeOutgoing, getOutgoingSnapshot, getServerOutgoingSnapshot);
-  const scanned: ScannedItem[] = outgoingRecords.map((record) => ({
-    id: record.code, code: record.code, partNo: record.partNo, partName: record.partName,
-    destination: record.destination, qty: record.qty,
-    time: new Date(record.scannedAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }), type: "box",
-  }));
-  const [scanError, setScanError] = useState("");
-  const [manualCode, setManualCode] = useState("");
+  const items = useSyncExternalStore(subscribeItems, getItemsSnapshot, getServerItemsSnapshot);
+  const [expectedItemId, setExpectedItemId] = useState("");
+  const [input, setInput] = useState("");
   const [scanning, setScanning] = useState(false);
-  const [flashResult, setFlashResult] = useState<"success" | "error" | null>(null);
+  const [scanError, setScanError] = useState("");
+  const [scanHistory, setScanHistory] = useState<ScannedProduct[]>([]);
+  const scannedProduct = scanHistory[0] ?? null;
+  const matchingCount = scanHistory.filter((scan) => scan.matches === true).length;
+  const mismatchCount = scanHistory.filter((scan) => scan.matches === false).length;
 
-  const totalKeluar = scanned.reduce(
-    (acc, s) => (s.type === "box" ? acc + s.qty : acc),
-    0
-  );
-  const boxKeluar = scanned.filter((s) => s.type === "box").length;
-  const handleScan = async (code?: string) => {
-    const rawCode = (code ?? manualCode).trim();
-    if (!rawCode || scanning) return;
+  const registerScan = (product: Omit<ScannedProduct, "expectedPartNo" | "matches" | "scannedAt">) => {
+    if (scanHistory.some((scan) => scan.code === product.code)) {
+      setScanError("Barcode ini sudah discan di sesi ini. Setiap box cukup scan satu kali.");
+      return;
+    }
+    const expectedPartNo = items.find((item) => item.id === expectedItemId)?.partNo ?? "";
+    const matches = expectedPartNo
+      ? normalizePartNo(expectedPartNo) === normalizePartNo(product.partNo)
+      : null;
+    const scan = { ...product, expectedPartNo, matches, scannedAt: new Date().toISOString() };
+    setScanHistory((history) => [scan, ...history]);
+    setInput("");
+  };
+
+  const handleScan = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (!input.trim() || scanning) return;
     setScanning(true);
     setScanError("");
-    let codeValue = rawCode;
-    try {
-      const url = new URL(rawCode);
-      codeValue = decodeURIComponent(url.pathname.match(/\/b\/([^/]+)/)?.[1] ?? rawCode);
-    } catch {
-      // Scanner may return the code directly instead of the full QR URL.
-    }
-    const normalizedCode = codeValue.replace(/\s/g, "").toUpperCase();
+    const code = barcodeValue(input);
 
-    let result: Awaited<ReturnType<typeof recordOutgoing>>;
     try {
-      result = await recordOutgoing(normalizedCode);
+      const supabase = createClient();
+      const { data: barcode, error: barcodeError } = await supabase
+        .from("barcodes")
+        .select("code, part_no, part_name, plan, qty, box_number, total_box, slip_no")
+        .eq("code", code)
+        .maybeSingle();
+      if (barcodeError) throw barcodeError;
+
+      if (barcode) {
+        registerScan({
+          code: barcode.code,
+          partNo: barcode.part_no,
+          partName: barcode.part_name,
+          plan: barcode.plan,
+          qty: barcode.qty,
+          boxNumber: barcode.box_number,
+          totalBox: barcode.total_box,
+          slipNo: barcode.slip_no,
+        });
+        return;
+      }
+
+      // Also recognize ordinary product barcodes whose value is the Part No.
+      const item = items.find((candidate) => candidate.partNo.replace(/\s/g, "").toUpperCase() === code);
+      if (!item) {
+        setScanError("Barcode belum terdaftar. Pastikan barcode sudah diinput di Data Item atau barcode box sudah dibuat.");
+        return;
+      }
+      registerScan({
+        code,
+        partNo: item.partNo,
+        partName: item.partName,
+        plan: item.plan,
+        qty: item.totalQty,
+        slipNo: item.slipNo,
+      });
     } catch (error) {
+      setScanError(error instanceof Error ? error.message : "Data barcode gagal diperiksa.");
+    } finally {
       setScanning(false);
-      setManualCode("");
-      setFlashResult("error");
-      setScanError(error instanceof Error ? error.message : "Koneksi database gagal.");
-      setTimeout(() => setFlashResult(null), 2500);
-      return;
     }
-    setScanning(false);
-    setManualCode("");
-    if (!result.ok) {
-      setFlashResult("error");
-      setScanError(result.error.toLowerCase().includes("already") || result.error.includes("23505")
-        ? "Barcode ini sudah tercatat keluar."
-        : result.error.toLowerCase().includes("not found")
-          ? "Barcode tidak ditemukan di database."
-          : result.error);
-      setTimeout(() => setFlashResult(null), 2500);
-      return;
-    }
-    setFlashResult("success");
-    setTimeout(() => setFlashResult(null), 2000);
   };
 
   return (
-    <div style={{ padding: "24px", maxWidth: "1100px", animation: "fadeIn 0.3s ease-out" }}>
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "flex-start", alignItems: "flex-start", marginBottom: "24px" }}>
-        <div>
-          <h1 style={{ fontSize: "22px", fontWeight: 800, color: "#0f172a" }}>Catat Barang Keluar</h1>
-          <p style={{ color: "#94a3b8", fontSize: "13px", marginTop: "2px" }}>
-            Scan barcode box yang sudah dicetak untuk mencatat barang keluar
-          </p>
-        </div>
-        
-      </div>
+    <div style={{ padding: 24, maxWidth: 1000, animation: "fadeIn 0.3s ease-out" }}>
+      <header style={{ marginBottom: 22 }}>
+        <h1 style={{ fontSize: 22, fontWeight: 800, color: "#0f172a" }}>Verifikasi Barcode</h1>
+        <p style={{ color: "#64748b", fontSize: 13, marginTop: 4 }}>
+          Pilih part yang seharusnya, lalu scan label pada barang untuk memastikan tipenya benar.
+        </p>
+      </header>
 
-      {/* Stats */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-          gap: "14px",
-          marginBottom: "20px",
-        }}
-      >
-        {[
-          { label: "Total Qty Keluar", value: totalKeluar.toLocaleString() + " pcs", icon: TrendingUp, color: "#0E3B8F", bg: "#eff6ff" },
-          { label: "Box Tercatat", value: boxKeluar.toString() + " box", icon: Package, color: "#F28C00", bg: "#fff7ed" },
-        ].map((s, i) => (
-          <div key={i} style={{ background: "white", borderRadius: "12px", padding: "16px", boxShadow: "0 1px 4px rgba(0,0,0,0.07)", display: "flex", alignItems: "center", gap: "12px" }}>
-            <div style={{ width: "40px", height: "40px", borderRadius: "10px", background: s.bg, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <s.icon size={20} color={s.color} />
-            </div>
-            <div>
-              <div style={{ fontSize: "20px", fontWeight: 800, color: "#0f172a" }}>{s.value}</div>
-              <div style={{ fontSize: "12px", color: "#94a3b8" }}>{s.label}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="admin-scan-layout" style={{ display: "grid", gridTemplateColumns: "340px minmax(0, 1fr)", gap: "16px" }}>
-        {/* Left: Scanner panel */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-          {/* Scanner */}
-          <div
-            style={{
-              background: "white",
-              borderRadius: "14px",
-              padding: "20px",
-              boxShadow: "0 1px 4px rgba(0,0,0,0.07)",
-            }}
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(280px, 0.9fr) minmax(320px, 1.1fr)", gap: 16 }} className="admin-scan-layout">
+        <section style={{ background: "white", borderRadius: 14, padding: 20, boxShadow: "0 1px 4px rgba(0,0,0,0.07)" }}>
+          <label htmlFor="expected-part" style={{ display: "block", color: "#334155", fontSize: 13, fontWeight: 700, marginBottom: 7 }}>
+            Part yang seharusnya
+          </label>
+          <select
+            id="expected-part"
+            value={expectedItemId}
+            onChange={(event) => setExpectedItemId(event.target.value)}
+            style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
           >
-            <div style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a", marginBottom: "14px", display: "flex", alignItems: "center", gap: "7px" }}>
-              <ScanLine size={16} color="#0E3B8F" />
-              Simulasi Scanner
-            </div>
+            <option value="">Pilih part untuk membandingkan (opsional)</option>
+            {items.map((item) => <option key={item.id} value={item.id}>{item.partNo} · {item.partName}</option>)}
+          </select>
 
-            {/* Camera viewfinder */}
-            <div
-              style={{
-                width: "100%",
-                aspectRatio: "1",
-                background: "#0f172a",
-                borderRadius: "12px",
-                marginBottom: "14px",
-                position: "relative",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                overflow: "hidden",
-              }}
-            >
-              {/* Corner decorations */}
-              {[
-                { top: 12, left: 12, borderTop: "3px solid #F28C00", borderLeft: "3px solid #F28C00" },
-                { top: 12, right: 12, borderTop: "3px solid #F28C00", borderRight: "3px solid #F28C00" },
-                { bottom: 12, left: 12, borderBottom: "3px solid #F28C00", borderLeft: "3px solid #F28C00" },
-                { bottom: 12, right: 12, borderBottom: "3px solid #F28C00", borderRight: "3px solid #F28C00" },
-              ].map((s, i) => (
-                <div
-                  key={i}
-                  style={{
-                    position: "absolute",
-                    width: "24px",
-                    height: "24px",
-                    borderRadius: "2px",
-                    ...s,
-                  }}
-                />
-              ))}
-
-              {/* Scan line animation */}
-              {scanning && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: "2px",
-                    background: "linear-gradient(90deg, transparent, #F28C00, transparent)",
-                    animation: "scanLine 0.7s linear infinite",
-                  }}
-                />
-              )}
-
-              {flashResult === "success" ? (
-                <CheckCircle size={48} color="#22c55e" />
-              ) : flashResult === "error" ? (
-                <AlertCircle size={48} color="#ef4444" />
-              ) : (
-                <div style={{ opacity: 0.3 }}>
-                  <QrCode size={64} color="white" />
-                </div>
-              )}
-
-              {flashResult === "error" && scanError && (
-                <div role="alert" style={{ position: "absolute", bottom: "12px", left: "50%", transform: "translateX(-50%)", background: "#ef4444", color: "white", padding: "4px 12px", borderRadius: "999px", fontSize: "11px", fontWeight: 700, whiteSpace: "nowrap" }}>{scanError}</div>
-              )}
-              {flashResult === "success" && (
-                <div
-                  style={{
-                    position: "absolute",
-                    bottom: "12px",
-                    left: "50%",
-                    transform: "translateX(-50%)",
-                    background: "#22c55e",
-                    color: "white",
-                    padding: "4px 14px",
-                    borderRadius: "999px",
-                    fontSize: "12px",
-                    fontWeight: 700,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  ✓ Berhasil Discan!
-                </div>
-              )}
-            </div>
-
-            {/* Manual input */}
-            <div style={{ display: "flex", gap: "8px" }}>
-              <div style={{ flex: 1, position: "relative" }}>
-                <Search size={14} style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
+          <form onSubmit={handleScan}>
+            <label htmlFor="barcode-input" style={{ display: "block", color: "#334155", fontSize: 13, fontWeight: 700, marginBottom: 7 }}>
+              Scan barcode barang
+            </label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ position: "relative", flex: 1 }}>
+                <Search size={15} style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
                 <input
-                  type="text"
-                  placeholder="Scan QR dari barcode yang dicetak..."
-                  value={manualCode}
-                  onChange={(e) => setManualCode(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleScan()}
-                  style={{ paddingLeft: "32px", fontSize: "13px" }}
+                  id="barcode-input"
+                  autoFocus
+                  autoComplete="off"
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  placeholder="Arahkan scanner lalu scan di sini"
+                  style={{ width: "100%", height: 44, padding: "0 12px 0 36px", border: "1px solid #cbd5e1", borderRadius: 9, outlineColor: "#0E3B8F" }}
                 />
               </div>
-              <button
-                onClick={() => handleScan()}
-                disabled={scanning || !manualCode.trim()}
-                style={{
-                  background: scanning ? "#94a3b8" : "#0E3B8F",
-                  color: "white",
-                  border: "none",
-                  borderRadius: "8px",
-                  padding: "0 14px",
-                  cursor: scanning ? "not-allowed" : "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                }}
-              >
-                <ArrowRight size={16} />
+              <button disabled={scanning || !input.trim()} style={{ width: 46, border: 0, borderRadius: 9, color: "white", background: scanning || !input.trim() ? "#94a3b8" : "#0E3B8F", display: "grid", placeItems: "center", cursor: scanning ? "wait" : "pointer" }} aria-label="Periksa barcode">
+                <ArrowRight size={18} />
               </button>
             </div>
+          </form>
 
+          <div style={{ color: "#64748b", background: "#f8fafc", borderRadius: 9, padding: 12, marginTop: 14, fontSize: 12, lineHeight: 1.5 }}>
+            Scan ini hanya membaca dan mencocokkan barcode. Tidak mengubah stok atau mencatat barang keluar.
           </div>
+          {scanError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 12, fontSize: 12 }}>{scanError}</div>}
+        </section>
 
-        </div>
-
-        {/* Right: Scan log */}
-        <div
-          style={{
-            background: "white",
-            borderRadius: "14px",
-            boxShadow: "0 1px 4px rgba(0,0,0,0.07)",
-            display: "flex",
-            flexDirection: "column",
-            overflow: "hidden",
-          }}
-        >
-          <div
-            style={{
-              padding: "16px 20px",
-              borderBottom: "1px solid #f1f5f9",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <div>
-              <div style={{ fontWeight: 700, fontSize: "15px", color: "#0f172a" }}>Log Barang Keluar</div>
-              <div style={{ color: "#94a3b8", fontSize: "12px" }}>
-                {scanned.length} scan tercatat
+        <section style={{ background: "white", borderRadius: 14, padding: 20, boxShadow: "0 1px 4px rgba(0,0,0,0.07)", minHeight: 250 }} aria-live="polite">
+          {!scannedProduct ? (
+            <div style={{ height: "100%", minHeight: 210, display: "grid", placeItems: "center", textAlign: "center", color: "#94a3b8" }}>
+              <div><ScanLine size={42} style={{ margin: "0 auto 10px", opacity: 0.55 }} /><div style={{ fontWeight: 600 }}>Hasil scan akan tampil di sini</div></div>
+            </div>
+          ) : (
+            <>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 10, background: scannedProduct.matches === true ? "#ecfdf5" : scannedProduct.matches === false ? "#fef2f2" : "#eff6ff", color: scannedProduct.matches === true ? "#15803d" : scannedProduct.matches === false ? "#b91c1c" : "#0E3B8F", marginBottom: 16 }}>
+                {scannedProduct.matches === true ? <CheckCircle size={22} /> : scannedProduct.matches === false ? <XCircle size={22} /> : <Package size={22} />}
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 16 }}>{scannedProduct.matches === true ? "BARANG SESUAI" : scannedProduct.matches === false ? "BARANG TIDAK SESUAI" : "BARCODE TERDETEKSI"}</div>
+                  {scannedProduct.matches === false && <div style={{ fontSize: 12, marginTop: 3 }}>Seharusnya {scannedProduct.expectedPartNo}, tetapi yang discan {scannedProduct.partNo}.</div>}
+                  {scannedProduct.matches === null && <div style={{ fontSize: 12, marginTop: 3 }}>Part pembanding belum dipilih sebelum scan.</div>}
+                </div>
               </div>
+              {scannedProduct.matches === false && <div style={{ display: "flex", gap: 8, alignItems: "center", color: "#92400e", background: "#fffbeb", padding: 10, borderRadius: 9, fontSize: 12, marginBottom: 14 }}><AlertTriangle size={16} />Tahan barang ini untuk diperiksa sebelum masuk palet.</div>}
+              <h2 style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", marginBottom: 4 }}>{scannedProduct.partName}</h2>
+              <div style={{ color: "#0E3B8F", fontFamily: "monospace", fontWeight: 700, marginBottom: 16 }}>{scannedProduct.partNo}</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                {[
+                  ["Plan", scannedProduct.plan || "—"],
+                  ["Qty label", scannedProduct.qty == null ? "—" : `${scannedProduct.qty} pcs`],
+                  ["Box", scannedProduct.boxNumber ? `${scannedProduct.boxNumber} / ${scannedProduct.totalBox}` : "Label part"],
+                  ["No. Slip", scannedProduct.slipNo || "—"],
+                  ["Barcode", scannedProduct.code],
+                ].map(([label, value]) => <div key={label} style={{ background: "#f8fafc", borderRadius: 8, padding: 10, minWidth: 0 }}><div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 4 }}>{label}</div><div style={{ color: "#334155", fontSize: 12, fontWeight: 700, overflowWrap: "anywhere" }}>{value}</div></div>)}
+              </div>
+            </>
+          )}
+          {scanHistory.length > 0 && <div style={{ marginTop: 18, borderTop: "1px solid #e2e8f0", paddingTop: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 9 }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "#334155" }}>Box discan: {scanHistory.length}</div>
+              <div style={{ display: "flex", gap: 10, fontSize: 11, fontWeight: 700 }}><span style={{ color: "#15803d" }}>Sesuai {matchingCount}</span><span style={{ color: "#b91c1c" }}>Tidak sesuai {mismatchCount}</span></div>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <div
-                style={{
-                  width: "8px",
-                  height: "8px",
-                  borderRadius: "50%",
-                  background: "#22c55e",
-                  animation: "pulse-ring 2s infinite",
-                }}
-              />
-              <span style={{ fontSize: "12px", color: "#22c55e", fontWeight: 600 }}>Live</span>
+            <div style={{ maxHeight: 220, overflowY: "auto", display: "flex", flexDirection: "column", gap: 7 }}>
+              {scanHistory.map((scan, index) => <div key={`${scan.code}-${index}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: 9, background: scan.matches === false ? "#fef2f2" : scan.matches === true ? "#f0fdf4" : "#f8fafc", borderRadius: 8, fontSize: 11 }}>
+                <div style={{ minWidth: 0 }}><div style={{ color: "#334155", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{scan.partNo} · {scan.partName}</div><div style={{ color: "#94a3b8", marginTop: 3 }}>{new Date(scan.scannedAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</div></div>
+                <span style={{ flexShrink: 0, fontWeight: 800, color: scan.matches === false ? "#b91c1c" : scan.matches === true ? "#15803d" : "#64748b" }}>{scan.matches === false ? "SALAH" : scan.matches === true ? "SESUAI" : "TERDETEKSI"}</span>
+              </div>)}
             </div>
-          </div>
-
-          {/* Table */}
-          <div style={{ flex: 1, overflowY: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead style={{ position: "sticky", top: 0 }}>
-                <tr style={{ background: "#f8fafc" }}>
-                  {["Waktu", "Kode", "Part", "Tujuan", "Qty"].map((h) => (
-                    <th
-                      key={h}
-                      style={{
-                        padding: "9px 14px",
-                        textAlign: "left",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                        color: "#94a3b8",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.4px",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {scanned.map((item, i) => (
-                  <tr
-                    key={item.id}
-                    style={{
-                      borderTop: "1px solid #f1f5f9",
-                      background: i === 0 && scanned.length > 0 ? "#f0fdf4" : "transparent",
-                      transition: "background 0.3s",
-                    }}
-                  >
-                    <td style={{ padding: "11px 14px", whiteSpace: "nowrap" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#64748b" }}>
-                        <Clock size={12} />
-                        {item.time}
-                      </div>
-                    </td>
-                    <td style={{ padding: "11px 14px" }}>
-                      <span style={{ fontWeight: 700, fontSize: "12px", color: "#0E3B8F", fontFamily: "monospace" }}>
-                        {item.code.length > 14 ? item.code.slice(0, 14) + "…" : item.code}
-                      </span>
-                    </td>
-                    <td style={{ padding: "11px 14px" }}>
-                      <div style={{ fontSize: "13px", color: "#1e293b", fontWeight: 600 }}>{item.partNo}</div>
-                      <div style={{ fontSize: "11px", color: "#94a3b8", maxWidth: "180px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {item.partName}
-                      </div>
-                    </td>
-                    <td style={{ padding: "11px 14px" }}>
-                      <span style={{ background: "#dbeafe", color: "#1d4ed8", padding: "2px 8px", borderRadius: "999px", fontSize: "11px", fontWeight: 600 }}>
-                        {item.destination}
-                      </span>
-                    </td>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
-                      {item.qty.toLocaleString()} pcs
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Footer summary */}
-          <div
-            style={{
-              padding: "14px 20px",
-              borderTop: "1px solid #f1f5f9",
-              background: "#fafbff",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <div style={{ fontSize: "13px", color: "#64748b" }}>
-              Total tercatat: <strong style={{ color: "#0f172a" }}>{totalKeluar.toLocaleString()} pcs</strong> dari{" "}
-              <strong style={{ color: "#0f172a" }}>{boxKeluar} box</strong>
-            </div>
-            
-          </div>
-        </div>
+            <button type="button" onClick={() => { setScanHistory([]); setScanError(""); }} style={{ marginTop: 9, background: "transparent", border: 0, color: "#64748b", fontSize: 11, textDecoration: "underline", cursor: "pointer" }}>Bersihkan daftar sesi ini</button>
+          </div>}
+        </section>
       </div>
-
-      <style>{`
-        @keyframes scanLine {
-          0% { top: 20%; }
-          50% { top: 80%; }
-          100% { top: 20%; }
-        }
-      `}</style>
+      <style>{`@media(max-width:760px){.admin-scan-layout{grid-template-columns:1fr!important}}`}</style>
     </div>
   );
 }
