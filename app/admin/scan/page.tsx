@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AlertTriangle, ArrowRight, Camera, CameraOff, CheckCircle, Package, ScanLine, Search, XCircle } from "lucide-react";
+import { Camera, CameraOff, CheckCircle, Package, ScanLine, XCircle } from "lucide-react";
 import { createClient } from "../../lib/supabase/client";
 import { getItemsSnapshot, getServerItemsSnapshot, subscribeItems } from "../../lib/items-store";
 
@@ -40,7 +40,6 @@ export default function ScanPage() {
   const items = useSyncExternalStore(subscribeItems, getItemsSnapshot, getServerItemsSnapshot);
   const [expectedItemId, setExpectedItemId] = useState("");
   const [expectedDestination, setExpectedDestination] = useState("");
-  const [input, setInput] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState("");
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -54,7 +53,7 @@ export default function ScanPage() {
   const matchingCount = scanHistory.filter((scan) => scan.matches === true).length;
   const mismatchCount = scanHistory.filter((scan) => scan.matches === false).length;
 
-  const registerScan = (product: Omit<ScannedProduct, "expectedPartNo" | "expectedDestination" | "matches" | "scannedAt">) => {
+  const registerScan = useCallback((product: Omit<ScannedProduct, "expectedPartNo" | "expectedDestination" | "matches" | "scannedAt">) => {
     if (scanHistoryRef.current.some((scan) => scan.code === product.code)) {
       setScanError("Barcode ini sudah discan di sesi ini. Setiap box cukup scan satu kali.");
       return;
@@ -69,8 +68,7 @@ export default function ScanPage() {
     const nextHistory = [scan, ...scanHistoryRef.current];
     scanHistoryRef.current = nextHistory;
     setScanHistory(nextHistory);
-    setInput("");
-  };
+  }, [expectedDestination, expectedItemId, items]);
 
   const handleScannedCode = useCallback(async (rawValue: string) => {
     if (!rawValue.trim() || scanning) return;
@@ -105,7 +103,7 @@ export default function ScanPage() {
       // Also recognize ordinary product barcodes whose value is the Part No.
       const item = items.find((candidate) => candidate.partNo.replace(/\s/g, "").toUpperCase() === code);
       if (!item) {
-        setScanError("Barcode belum terdaftar. Pastikan barcode sudah diinput di Data Item atau barcode box sudah dibuat.");
+        setScanError("PART TIDAK COCOK — barcode ini belum terdaftar untuk diverifikasi.");
         return;
       }
       registerScan({
@@ -122,16 +120,7 @@ export default function ScanPage() {
     } finally {
       setScanning(false);
     }
-  }, [expectedDestination, expectedItemId, items, scanning]);
-
-  const handleScan = (event?: React.FormEvent) => {
-    event?.preventDefault();
-    if (!expectedItemId || !expectedDestination.trim()) {
-      setScanError("Pilih part dan isi tujuan terlebih dahulu.");
-      return;
-    }
-    void handleScannedCode(input);
-  };
+  }, [items, registerScan, scanning]);
 
   const stopCamera = useCallback(() => {
     cameraControlsRef.current?.stop();
@@ -161,9 +150,7 @@ export default function ScanPage() {
         (result) => {
           if (!result || cameraLockRef.current) return;
           cameraLockRef.current = true;
-          const value = result.getText();
-          setInput(value);
-          void handleScannedCode(value).finally(() => {
+          const value = result.getText();          void handleScannedCode(value).finally(() => {
             window.setTimeout(() => { cameraLockRef.current = false; }, 1400);
           });
         },
@@ -217,28 +204,6 @@ export default function ScanPage() {
           />
           <datalist id="scan-destination-options"><option value="PLANT 1" /><option value="PLANT 2" /></datalist>
 
-          <form onSubmit={handleScan}>
-            <label htmlFor="barcode-input" style={{ display: "block", color: "#334155", fontSize: 13, fontWeight: 700, marginBottom: 7 }}>
-              Scan barcode barang
-            </label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <div style={{ position: "relative", flex: 1 }}>
-                <Search size={15} style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
-                <input
-                  id="barcode-input"
-                  autoComplete="off"
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  placeholder="Scan dengan scanner fisik atau ketik kode"
-                  style={{ width: "100%", height: 44, padding: "0 12px 0 36px", border: "1px solid #cbd5e1", borderRadius: 9, outlineColor: "#0E3B8F" }}
-                />
-              </div>
-              <button disabled={scanning || !input.trim()} style={{ width: 46, border: 0, borderRadius: 9, color: "white", background: scanning || !input.trim() ? "#94a3b8" : "#0E3B8F", display: "grid", placeItems: "center", cursor: scanning ? "wait" : "pointer" }} aria-label="Periksa barcode">
-                <ArrowRight size={18} />
-              </button>
-            </div>
-          </form>
-
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
             {!cameraOpen ? (
               <button type="button" onClick={() => void startCamera()} disabled={scanning} style={{ flex: 1, display: "flex", justifyContent: "center", alignItems: "center", gap: 8, minHeight: 42, border: 0, borderRadius: 9, background: "#0E3B8F", color: "white", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
@@ -257,9 +222,6 @@ export default function ScanPage() {
             <div style={{ position: "absolute", bottom: 8, left: 0, right: 0, textAlign: "center", color: "white", fontSize: 12, textShadow: "0 1px 4px #000" }}>Arahkan barcode ke dalam kotak</div>
           </div>}
 
-          <div style={{ color: "#64748b", background: "#f8fafc", borderRadius: 9, padding: 12, marginTop: 14, fontSize: 12, lineHeight: 1.5 }}>
-            Scan tiap box satu per satu. Kode salah atau tujuan tidak cocok ditandai merah dan tidak dihitung sebagai lolos.
-          </div>
           {cameraError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 10, fontSize: 12 }}>{cameraError}</div>}
           {scanError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 12, fontSize: 12 }}>{scanError}</div>}
         </section>
@@ -274,12 +236,11 @@ export default function ScanPage() {
               <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 10, background: scannedProduct.matches === true ? "#ecfdf5" : scannedProduct.matches === false ? "#fef2f2" : "#eff6ff", color: scannedProduct.matches === true ? "#15803d" : scannedProduct.matches === false ? "#b91c1c" : "#0E3B8F", marginBottom: 16 }}>
                 {scannedProduct.matches === true ? <CheckCircle size={22} /> : scannedProduct.matches === false ? <XCircle size={22} /> : <Package size={22} />}
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: 16 }}>{scannedProduct.matches === true ? "BARANG SESUAI" : scannedProduct.matches === false ? "BARANG TIDAK SESUAI" : "BARCODE TERDETEKSI"}</div>
+                  <div style={{ fontWeight: 800, fontSize: 16 }}>{scannedProduct.matches === true ? "BARANG SESUAI" : scannedProduct.matches === false ? "PART TIDAK COCOK" : "BARCODE TERDETEKSI"}</div>
                   {scannedProduct.matches === false && <div style={{ fontSize: 12, marginTop: 3 }}>Seharusnya {scannedProduct.expectedPartNo} · {scannedProduct.expectedDestination}, terbaca {scannedProduct.partNo} · {scannedProduct.destination || "tujuan tidak tercantum"}.</div>}
                   {scannedProduct.matches === null && <div style={{ fontSize: 12, marginTop: 3 }}>Part pembanding belum dipilih sebelum scan.</div>}
                 </div>
               </div>
-              {scannedProduct.matches === false && <div style={{ display: "flex", gap: 8, alignItems: "center", color: "#92400e", background: "#fffbeb", padding: 10, borderRadius: 9, fontSize: 12, marginBottom: 14 }}><AlertTriangle size={16} />Tahan barang ini untuk diperiksa sebelum masuk palet.</div>}
               <h2 style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", marginBottom: 4 }}>{scannedProduct.partName}</h2>
               <div style={{ color: "#0E3B8F", fontFamily: "monospace", fontWeight: 700, marginBottom: 16 }}>{scannedProduct.partNo}</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>

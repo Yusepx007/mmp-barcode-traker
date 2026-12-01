@@ -12,7 +12,6 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -30,27 +29,6 @@ export default function AdminLoginPage() {
       router.replace("/admin/dashboard");
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : "Login gagal. Periksa koneksi Supabase dan akun.");
-      setLoading(false);
-    }
-  };
-
-  const handlePasswordReset = async () => {
-    setError("");
-    setNotice("");
-    const normalizedEmail = email.trim();
-    if (!normalizedEmail) {
-      setError("Isi email admin dulu untuk menerima tautan reset password.");
-      return;
-    }
-    setLoading(true);
-    try {
-      const redirectTo = `${window.location.origin}/auth/callback?next=/admin/reset-password`;
-      const { error: resetError } = await createClient().auth.resetPasswordForEmail(normalizedEmail, { redirectTo });
-      if (resetError) throw resetError;
-      setNotice("Jika email terdaftar, tautan reset password akan dikirim. Periksa inbox dan folder spam.");
-    } catch (resetError) {
-      setError(resetError instanceof Error ? resetError.message : "Tautan reset password gagal dikirim.");
-    } finally {
       setLoading(false);
     }
   };
@@ -129,8 +107,6 @@ export default function AdminLoginPage() {
             {error}
           </div>
         )}
-
-        {notice && <div role="status" style={{ background: "#ecfdf5", border: "1px solid #86efac", borderRadius: "10px", padding: "12px 14px", marginBottom: "20px", color: "#15803d", fontSize: "13px" }}>{notice}</div>}
 
         <form onSubmit={handleLogin}>
           {/* Username */}
@@ -285,10 +261,6 @@ export default function AdminLoginPage() {
             )}
           </button>
         </form>
-
-        <button type="button" onClick={handlePasswordReset} disabled={loading} style={{ width: "100%", marginTop: "14px", background: "transparent", border: "none", color: "#0E3B8F", fontSize: "13px", fontWeight: 600, cursor: loading ? "wait" : "pointer" }}>
-          Lupa password? Kirim tautan reset ke email
-        </button>
 
         <p style={{ textAlign: "center", color: "#94a3b8", fontSize: "12px", marginTop: "20px" }}>
           Gunakan akun admin yang dibuat di Supabase.

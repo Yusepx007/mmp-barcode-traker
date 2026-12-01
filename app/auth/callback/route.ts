@@ -3,10 +3,10 @@ import { NextResponse, type NextRequest } from "next/server";
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
-  const requestedNext = request.nextUrl.searchParams.get("next") ?? "/admin/reset-password";
+  const requestedNext = request.nextUrl.searchParams.get("next") ?? "/admin/dashboard";
   const next = requestedNext.startsWith("/") && !requestedNext.startsWith("//")
     ? requestedNext
-    : "/admin/reset-password";
+    : "/admin/dashboard";
   const destination = new URL(next, request.url);
   let cookieResponse = NextResponse.next({ request });
 

@@ -28,7 +28,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [authEmail, setAuthEmail] = useState("");
 
   useEffect(() => {
-    if (pathname === "/admin/login" || pathname === "/admin/reset-password") {
+    if (pathname === "/admin/login") {
       return;
     }
 
@@ -56,7 +56,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   }, [pathname, router]);
 
-  if (pathname === "/admin/login" || pathname === "/admin/reset-password") return <>{children}</>;
+  if (pathname === "/admin/login") return <>{children}</>;
   if (!authReady) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "#64748b" }}>Memeriksa sesi admin...</div>;
 
   const handleLogout = async () => {
