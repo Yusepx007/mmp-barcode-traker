@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
-import { AlertTriangle, ArrowRight, CheckCircle, Package, ScanLine, Search, XCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AlertTriangle, ArrowRight, Camera, CameraOff, CheckCircle, Package, ScanLine, Search, XCircle } from "lucide-react";
 import { createClient } from "../../lib/supabase/client";
 import { getItemsSnapshot, getServerItemsSnapshot, subscribeItems } from "../../lib/items-store";
 
@@ -14,6 +14,8 @@ type ScannedProduct = {
   boxNumber?: number;
   totalBox?: number;
   slipNo: string;
+  destination: string;
+  expectedDestination: string;
   expectedPartNo: string;
   matches: boolean | null;
   scannedAt: string;
@@ -37,40 +39,50 @@ function barcodeValue(rawValue: string) {
 export default function ScanPage() {
   const items = useSyncExternalStore(subscribeItems, getItemsSnapshot, getServerItemsSnapshot);
   const [expectedItemId, setExpectedItemId] = useState("");
+  const [expectedDestination, setExpectedDestination] = useState("");
   const [input, setInput] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState("");
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState("");
   const [scanHistory, setScanHistory] = useState<ScannedProduct[]>([]);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const cameraControlsRef = useRef<{ stop: () => void } | null>(null);
+  const cameraLockRef = useRef(false);
+  const scanHistoryRef = useRef<ScannedProduct[]>([]);
   const scannedProduct = scanHistory[0] ?? null;
   const matchingCount = scanHistory.filter((scan) => scan.matches === true).length;
   const mismatchCount = scanHistory.filter((scan) => scan.matches === false).length;
 
-  const registerScan = (product: Omit<ScannedProduct, "expectedPartNo" | "matches" | "scannedAt">) => {
-    if (scanHistory.some((scan) => scan.code === product.code)) {
+  const registerScan = (product: Omit<ScannedProduct, "expectedPartNo" | "expectedDestination" | "matches" | "scannedAt">) => {
+    if (scanHistoryRef.current.some((scan) => scan.code === product.code)) {
       setScanError("Barcode ini sudah discan di sesi ini. Setiap box cukup scan satu kali.");
       return;
     }
     const expectedPartNo = items.find((item) => item.id === expectedItemId)?.partNo ?? "";
-    const matches = expectedPartNo
-      ? normalizePartNo(expectedPartNo) === normalizePartNo(product.partNo)
-      : null;
-    const scan = { ...product, expectedPartNo, matches, scannedAt: new Date().toISOString() };
-    setScanHistory((history) => [scan, ...history]);
+    const partMatches = expectedPartNo && normalizePartNo(expectedPartNo) === normalizePartNo(product.partNo);
+    const destinationMatches = product.destination
+      ? normalizePartNo(product.destination) === normalizePartNo(expectedDestination)
+      : true;
+    const matches = expectedPartNo && expectedDestination ? Boolean(partMatches && destinationMatches) : null;
+    const scan = { ...product, expectedPartNo, expectedDestination, matches, scannedAt: new Date().toISOString() };
+    const nextHistory = [scan, ...scanHistoryRef.current];
+    scanHistoryRef.current = nextHistory;
+    setScanHistory(nextHistory);
     setInput("");
   };
 
-  const handleScan = async (event?: React.FormEvent) => {
-    event?.preventDefault();
-    if (!input.trim() || scanning) return;
+  const handleScannedCode = useCallback(async (rawValue: string) => {
+    if (!rawValue.trim() || scanning) return;
     setScanning(true);
     setScanError("");
-    const code = barcodeValue(input);
+    const code = barcodeValue(rawValue);
 
     try {
       const supabase = createClient();
       const { data: barcode, error: barcodeError } = await supabase
         .from("barcodes")
-        .select("code, part_no, part_name, plan, qty, box_number, total_box, slip_no")
+        .select("code, part_no, part_name, plan, qty, box_number, total_box, slip_no, destination")
         .eq("code", code)
         .maybeSingle();
       if (barcodeError) throw barcodeError;
@@ -85,6 +97,7 @@ export default function ScanPage() {
           boxNumber: barcode.box_number,
           totalBox: barcode.total_box,
           slipNo: barcode.slip_no,
+          destination: barcode.destination,
         });
         return;
       }
@@ -102,13 +115,70 @@ export default function ScanPage() {
         plan: item.plan,
         qty: item.totalQty,
         slipNo: item.slipNo,
+        destination: "",
       });
     } catch (error) {
       setScanError(error instanceof Error ? error.message : "Data barcode gagal diperiksa.");
     } finally {
       setScanning(false);
     }
+  }, [expectedDestination, expectedItemId, items, scanning]);
+
+  const handleScan = (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (!expectedItemId || !expectedDestination.trim()) {
+      setScanError("Pilih part dan isi tujuan terlebih dahulu.");
+      return;
+    }
+    void handleScannedCode(input);
   };
+
+  const stopCamera = useCallback(() => {
+    cameraControlsRef.current?.stop();
+    cameraControlsRef.current = null;
+    cameraLockRef.current = false;
+    setCameraOpen(false);
+  }, []);
+
+  const startCamera = async () => {
+    setCameraError("");
+    setScanError("");
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Kamera perlu dibuka dari alamat HTTPS di browser HP.");
+      return;
+    }
+    if (!expectedItemId || !expectedDestination.trim()) {
+      setCameraError("Pilih part dan isi tujuan terlebih dahulu.");
+      return;
+    }
+    try {
+      const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      const reader = new BrowserMultiFormatReader();
+      setCameraOpen(true);
+      const controls = await reader.decodeFromConstraints(
+        { video: { facingMode: { ideal: "environment" } } },
+        videoRef.current!,
+        (result) => {
+          if (!result || cameraLockRef.current) return;
+          cameraLockRef.current = true;
+          const value = result.getText();
+          setInput(value);
+          void handleScannedCode(value).finally(() => {
+            window.setTimeout(() => { cameraLockRef.current = false; }, 1400);
+          });
+        },
+      );
+      cameraControlsRef.current = controls;
+    } catch (error) {
+      setCameraOpen(false);
+      const message = error instanceof Error ? error.message : "Kamera tidak bisa dibuka.";
+      setCameraError(message.toLowerCase().includes("permission") || message.toLowerCase().includes("denied")
+        ? "Izin kamera ditolak. Aktifkan izin kamera untuk situs ini, lalu coba lagi."
+        : `Kamera gagal dibuka: ${message}`);
+    }
+  };
+
+  useEffect(() => () => cameraControlsRef.current?.stop(), []);
 
   return (
     <div style={{ padding: 24, maxWidth: 1000, animation: "fadeIn 0.3s ease-out" }}>
@@ -127,12 +197,25 @@ export default function ScanPage() {
           <select
             id="expected-part"
             value={expectedItemId}
-            onChange={(event) => setExpectedItemId(event.target.value)}
+            onChange={(event) => { setExpectedItemId(event.target.value); scanHistoryRef.current = []; setScanHistory([]); setScanError(""); }}
             style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
+            disabled={cameraOpen}
           >
-            <option value="">Pilih part untuk membandingkan (opsional)</option>
+            <option value="">Pilih part yang diharapkan</option>
             {items.map((item) => <option key={item.id} value={item.id}>{item.partNo} · {item.partName}</option>)}
           </select>
+
+          <label htmlFor="expected-destination" style={{ display: "block", color: "#334155", fontSize: 13, fontWeight: 700, marginBottom: 7 }}>Tujuan</label>
+          <input
+            id="expected-destination"
+            list="scan-destination-options"
+            value={expectedDestination}
+            onChange={(event) => { setExpectedDestination(event.target.value); scanHistoryRef.current = []; setScanHistory([]); setScanError(""); }}
+            placeholder="Pilih atau ketik tujuan, contoh: PLANT 2"
+            disabled={cameraOpen}
+            style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
+          />
+          <datalist id="scan-destination-options"><option value="PLANT 1" /><option value="PLANT 2" /></datalist>
 
           <form onSubmit={handleScan}>
             <label htmlFor="barcode-input" style={{ display: "block", color: "#334155", fontSize: 13, fontWeight: 700, marginBottom: 7 }}>
@@ -143,11 +226,10 @@ export default function ScanPage() {
                 <Search size={15} style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
                 <input
                   id="barcode-input"
-                  autoFocus
                   autoComplete="off"
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
-                  placeholder="Arahkan scanner lalu scan di sini"
+                  placeholder="Scan dengan scanner fisik atau ketik kode"
                   style={{ width: "100%", height: 44, padding: "0 12px 0 36px", border: "1px solid #cbd5e1", borderRadius: 9, outlineColor: "#0E3B8F" }}
                 />
               </div>
@@ -157,9 +239,28 @@ export default function ScanPage() {
             </div>
           </form>
 
-          <div style={{ color: "#64748b", background: "#f8fafc", borderRadius: 9, padding: 12, marginTop: 14, fontSize: 12, lineHeight: 1.5 }}>
-            Scan ini hanya membaca dan mencocokkan barcode. Tidak mengubah stok atau mencatat barang keluar.
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            {!cameraOpen ? (
+              <button type="button" onClick={() => void startCamera()} disabled={scanning} style={{ flex: 1, display: "flex", justifyContent: "center", alignItems: "center", gap: 8, minHeight: 42, border: 0, borderRadius: 9, background: "#0E3B8F", color: "white", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+                <Camera size={17} /> Buka Kamera untuk Scan
+              </button>
+            ) : (
+              <button type="button" onClick={stopCamera} style={{ flex: 1, display: "flex", justifyContent: "center", alignItems: "center", gap: 8, minHeight: 42, border: "1px solid #fecaca", borderRadius: 9, background: "#fef2f2", color: "#b91c1c", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+                <CameraOff size={17} /> Tutup Kamera
+              </button>
+            )}
           </div>
+
+          {cameraOpen && <div style={{ marginTop: 12, background: "#0f172a", borderRadius: 10, overflow: "hidden", aspectRatio: "4 / 3", position: "relative" }}>
+            <video ref={videoRef} muted playsInline style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <div style={{ position: "absolute", inset: "20% 12%", border: "2px solid #22c55e", borderRadius: 12, pointerEvents: "none", boxShadow: "0 0 0 999px rgba(15,23,42,.18)" }} />
+            <div style={{ position: "absolute", bottom: 8, left: 0, right: 0, textAlign: "center", color: "white", fontSize: 12, textShadow: "0 1px 4px #000" }}>Arahkan barcode ke dalam kotak</div>
+          </div>}
+
+          <div style={{ color: "#64748b", background: "#f8fafc", borderRadius: 9, padding: 12, marginTop: 14, fontSize: 12, lineHeight: 1.5 }}>
+            Scan tiap box satu per satu. Kode salah atau tujuan tidak cocok ditandai merah dan tidak dihitung sebagai lolos.
+          </div>
+          {cameraError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 10, fontSize: 12 }}>{cameraError}</div>}
           {scanError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 12, fontSize: 12 }}>{scanError}</div>}
         </section>
 
@@ -174,7 +275,7 @@ export default function ScanPage() {
                 {scannedProduct.matches === true ? <CheckCircle size={22} /> : scannedProduct.matches === false ? <XCircle size={22} /> : <Package size={22} />}
                 <div>
                   <div style={{ fontWeight: 800, fontSize: 16 }}>{scannedProduct.matches === true ? "BARANG SESUAI" : scannedProduct.matches === false ? "BARANG TIDAK SESUAI" : "BARCODE TERDETEKSI"}</div>
-                  {scannedProduct.matches === false && <div style={{ fontSize: 12, marginTop: 3 }}>Seharusnya {scannedProduct.expectedPartNo}, tetapi yang discan {scannedProduct.partNo}.</div>}
+                  {scannedProduct.matches === false && <div style={{ fontSize: 12, marginTop: 3 }}>Seharusnya {scannedProduct.expectedPartNo} · {scannedProduct.expectedDestination}, terbaca {scannedProduct.partNo} · {scannedProduct.destination || "tujuan tidak tercantum"}.</div>}
                   {scannedProduct.matches === null && <div style={{ fontSize: 12, marginTop: 3 }}>Part pembanding belum dipilih sebelum scan.</div>}
                 </div>
               </div>
@@ -187,6 +288,7 @@ export default function ScanPage() {
                   ["Qty label", scannedProduct.qty == null ? "—" : `${scannedProduct.qty} pcs`],
                   ["Box", scannedProduct.boxNumber ? `${scannedProduct.boxNumber} / ${scannedProduct.totalBox}` : "Label part"],
                   ["No. Slip", scannedProduct.slipNo || "—"],
+                  ["Tujuan barcode", scannedProduct.destination || "Tidak ada di barcode"],
                   ["Barcode", scannedProduct.code],
                 ].map(([label, value]) => <div key={label} style={{ background: "#f8fafc", borderRadius: 8, padding: 10, minWidth: 0 }}><div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 4 }}>{label}</div><div style={{ color: "#334155", fontSize: 12, fontWeight: 700, overflowWrap: "anywhere" }}>{value}</div></div>)}
               </div>
@@ -203,7 +305,7 @@ export default function ScanPage() {
                 <span style={{ flexShrink: 0, fontWeight: 800, color: scan.matches === false ? "#b91c1c" : scan.matches === true ? "#15803d" : "#64748b" }}>{scan.matches === false ? "SALAH" : scan.matches === true ? "SESUAI" : "TERDETEKSI"}</span>
               </div>)}
             </div>
-            <button type="button" onClick={() => { setScanHistory([]); setScanError(""); }} style={{ marginTop: 9, background: "transparent", border: 0, color: "#64748b", fontSize: 11, textDecoration: "underline", cursor: "pointer" }}>Bersihkan daftar sesi ini</button>
+            <button type="button" onClick={() => { scanHistoryRef.current = []; setScanHistory([]); setScanError(""); }} style={{ marginTop: 9, background: "transparent", border: 0, color: "#64748b", fontSize: 11, textDecoration: "underline", cursor: "pointer" }}>Bersihkan daftar sesi ini</button>
           </div>}
         </section>
       </div>
