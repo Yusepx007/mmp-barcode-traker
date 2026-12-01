@@ -103,7 +103,7 @@ export default function ScanPage() {
       // Also recognize ordinary product barcodes whose value is the Part No.
       const item = items.find((candidate) => candidate.partNo.replace(/\s/g, "").toUpperCase() === code);
       if (!item) {
-        setScanError("PART TIDAK COCOK — barcode ini belum terdaftar untuk diverifikasi.");
+        setScanError(`PART TIDAK COCOK — kode terbaca: ${code}. Barcode part ini belum terdaftar.`);
         return;
       }
       registerScan({
@@ -144,8 +144,14 @@ export default function ScanPage() {
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
       const reader = new BrowserMultiFormatReader();
       setCameraOpen(true);
+      const videoConstraints: MediaTrackConstraints & { focusMode?: string } = {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        focusMode: "continuous",
+      };
       const controls = await reader.decodeFromConstraints(
-        { video: { facingMode: { ideal: "environment" } } },
+        { video: videoConstraints },
         videoRef.current!,
         (result) => {
           if (!result || cameraLockRef.current) return;
@@ -156,6 +162,11 @@ export default function ScanPage() {
         },
       );
       cameraControlsRef.current = controls;
+      const track = (videoRef.current?.srcObject as MediaStream | null)?.getVideoTracks()[0];
+      const zoom = (track?.getCapabilities() as MediaTrackCapabilities & { zoom?: { min: number; max: number } } | undefined)?.zoom;
+      if (track && zoom && zoom.max > 1) {
+        try { await track.applyConstraints({ advanced: [{ zoom: Math.min(2, zoom.max) } as unknown as MediaTrackConstraintSet] }); } catch { /* Digital zoom is optional on this camera. */ }
+      }
     } catch (error) {
       setCameraOpen(false);
       const message = error instanceof Error ? error.message : "Kamera tidak bisa dibuka.";
@@ -219,7 +230,6 @@ export default function ScanPage() {
           <div style={{ display: cameraOpen ? "block" : "none", marginTop: 12, background: "#0f172a", borderRadius: 10, overflow: "hidden", aspectRatio: "4 / 3", position: "relative" }}>
             <video ref={videoRef} muted playsInline autoPlay onCanPlay={(event) => { void event.currentTarget.play().catch(() => setCameraError("Preview kamera tidak bisa diputar. Tutup lalu buka kamera lagi.")); }} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
             <div style={{ position: "absolute", inset: "20% 12%", border: "2px solid #22c55e", borderRadius: 12, pointerEvents: "none", boxShadow: "0 0 0 999px rgba(15,23,42,.18)" }} />
-            <div style={{ position: "absolute", bottom: 8, left: 0, right: 0, textAlign: "center", color: "white", fontSize: 12, textShadow: "0 1px 4px #000" }}>Arahkan barcode ke dalam kotak</div>
           </div>
 
           {cameraError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 10, fontSize: 12 }}>{cameraError}</div>}
