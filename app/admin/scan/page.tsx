@@ -216,11 +216,11 @@ export default function ScanPage() {
             )}
           </div>
 
-          {cameraOpen && <div style={{ marginTop: 12, background: "#0f172a", borderRadius: 10, overflow: "hidden", aspectRatio: "4 / 3", position: "relative" }}>
-            <video ref={videoRef} muted playsInline style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <div style={{ display: cameraOpen ? "block" : "none", marginTop: 12, background: "#0f172a", borderRadius: 10, overflow: "hidden", aspectRatio: "4 / 3", position: "relative" }}>
+            <video ref={videoRef} muted playsInline autoPlay onCanPlay={(event) => { void event.currentTarget.play().catch(() => setCameraError("Preview kamera tidak bisa diputar. Tutup lalu buka kamera lagi.")); }} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
             <div style={{ position: "absolute", inset: "20% 12%", border: "2px solid #22c55e", borderRadius: 12, pointerEvents: "none", boxShadow: "0 0 0 999px rgba(15,23,42,.18)" }} />
             <div style={{ position: "absolute", bottom: 8, left: 0, right: 0, textAlign: "center", color: "white", fontSize: 12, textShadow: "0 1px 4px #000" }}>Arahkan barcode ke dalam kotak</div>
-          </div>}
+          </div>
 
           {cameraError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 10, fontSize: 12 }}>{cameraError}</div>}
           {scanError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 12, fontSize: 12 }}>{scanError}</div>}
