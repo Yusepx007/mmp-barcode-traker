@@ -46,19 +46,14 @@ export default function ScanPage() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [scanHistory, setScanHistory] = useState<ScannedProduct[]>([]);
+  const [scanCounts, setScanCounts] = useState({ total: 0, matching: 0, mismatch: 0 });
   const videoRef = useRef<HTMLVideoElement>(null);
   const cameraControlsRef = useRef<{ stop: () => void } | null>(null);
   const cameraLockRef = useRef(false);
   const scanHistoryRef = useRef<ScannedProduct[]>([]);
   const scannedProduct = scanHistory[0] ?? null;
-  const matchingCount = scanHistory.filter((scan) => scan.matches === true).length;
-  const mismatchCount = scanHistory.filter((scan) => scan.matches === false).length;
 
   const registerScan = useCallback((product: Omit<ScannedProduct, "expectedPartNo" | "expectedDestination" | "matches" | "scannedAt">) => {
-    if (scanHistoryRef.current.some((scan) => scan.code === product.code)) {
-      setScanError("Barcode ini sudah discan di sesi ini. Setiap box cukup scan satu kali.");
-      return;
-    }
     const expectedPartNo = items.find((item) => item.id === expectedItemId)?.partNo ?? "";
     const partMatches = expectedPartNo && normalizePartNo(expectedPartNo) === normalizePartNo(product.partNo);
     const destinationMatches = product.destination
@@ -69,6 +64,11 @@ export default function ScanPage() {
     const nextHistory = [scan, ...scanHistoryRef.current];
     scanHistoryRef.current = nextHistory;
     setScanHistory(nextHistory);
+    setScanCounts((counts) => ({
+      total: counts.total + 1,
+      matching: counts.matching + (matches === true ? 1 : 0),
+      mismatch: counts.mismatch + (matches === false ? 1 : 0),
+    }));
   }, [expectedDestination, expectedItemId, items]);
 
   const handleScannedCode = useCallback(async (rawValue: string) => {
@@ -198,7 +198,7 @@ export default function ScanPage() {
           <select
             id="expected-part"
             value={expectedItemId}
-            onChange={(event) => { setExpectedItemId(event.target.value); scanHistoryRef.current = []; setScanHistory([]); setScanError(""); setUnregisteredCode(null); }}
+            onChange={(event) => { setExpectedItemId(event.target.value); scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); }}
             style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
             disabled={cameraOpen}
           >
@@ -211,7 +211,7 @@ export default function ScanPage() {
             id="expected-destination"
             list="scan-destination-options"
             value={expectedDestination}
-            onChange={(event) => { setExpectedDestination(event.target.value); scanHistoryRef.current = []; setScanHistory([]); setScanError(""); setUnregisteredCode(null); }}
+            onChange={(event) => { setExpectedDestination(event.target.value); scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); }}
             placeholder="Pilih atau ketik tujuan, contoh: PLANT 2"
             disabled={cameraOpen}
             style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
@@ -283,8 +283,8 @@ export default function ScanPage() {
           )}
           {scanHistory.length > 0 && <div style={{ marginTop: 18, borderTop: "1px solid #e2e8f0", paddingTop: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 9 }}>
-              <div style={{ fontSize: 13, fontWeight: 800, color: "#334155" }}>Box discan: {scanHistory.length}</div>
-              <div style={{ display: "flex", gap: 10, fontSize: 11, fontWeight: 700 }}><span style={{ color: "#15803d" }}>Sesuai {matchingCount}</span><span style={{ color: "#b91c1c" }}>Tidak sesuai {mismatchCount}</span></div>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "#334155" }}>Box discan: {scanCounts.total}</div>
+              <div style={{ display: "flex", gap: 10, fontSize: 11, fontWeight: 700 }}><span style={{ color: "#15803d" }}>Sesuai {scanCounts.matching}</span><span style={{ color: "#b91c1c" }}>Tidak sesuai {scanCounts.mismatch}</span></div>
             </div>
             <div style={{ maxHeight: 220, overflowY: "auto", display: "flex", flexDirection: "column", gap: 7 }}>
               {scanHistory.map((scan, index) => <div key={`${scan.code}-${index}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: 9, background: scan.matches === false ? "#fef2f2" : scan.matches === true ? "#f0fdf4" : "#f8fafc", borderRadius: 8, fontSize: 11 }}>
@@ -292,7 +292,7 @@ export default function ScanPage() {
                 <span style={{ flexShrink: 0, fontWeight: 800, color: scan.matches === false ? "#b91c1c" : scan.matches === true ? "#15803d" : "#64748b" }}>{scan.matches === false ? "SALAH" : scan.matches === true ? "SESUAI" : "TERDETEKSI"}</span>
               </div>)}
             </div>
-            <button type="button" onClick={() => { scanHistoryRef.current = []; setScanHistory([]); setScanError(""); }} style={{ marginTop: 9, background: "transparent", border: 0, color: "#64748b", fontSize: 11, textDecoration: "underline", cursor: "pointer" }}>Bersihkan daftar sesi ini</button>
+            <button type="button" onClick={() => { scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); }} style={{ marginTop: 9, background: "transparent", border: 0, color: "#64748b", fontSize: 11, textDecoration: "underline", cursor: "pointer" }}>Bersihkan daftar sesi ini</button>
           </div>}
         </section>
       </div>
