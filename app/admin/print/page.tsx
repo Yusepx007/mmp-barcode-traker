@@ -285,7 +285,7 @@ export default function PrintPage() {
         setSettings((current) => ({ ...current, labelCount: data.total_box }));
       });
     return () => { active = false; };
-  }, [selectedPart?.id]);
+  }, [selectedPart]);
 
   const { cols } = labelDims(settings.perPage, settings.labelSize);
   const previewCount = Math.min(settings.labelCount, settings.perPage);
@@ -359,7 +359,7 @@ export default function PrintPage() {
       setPrintError(error instanceof Error ? error.message : "QR gagal dibuat. Coba cetak lagi.");
       setPrinting(false);
     }
-  }, [selectedPart, printDestination, settings, printing]);
+  }, [selectedPart, printDestination, printSchedule, settings, printing]);
 
   return (
     <div style={{ padding: "24px", maxWidth: "1100px", animation: "fadeIn 0.3s ease-out" }}>
