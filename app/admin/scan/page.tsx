@@ -42,6 +42,7 @@ export default function ScanPage() {
   const [expectedDestination, setExpectedDestination] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState("");
+  const [unregisteredCode, setUnregisteredCode] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [scanHistory, setScanHistory] = useState<ScannedProduct[]>([]);
@@ -74,6 +75,7 @@ export default function ScanPage() {
     if (!rawValue.trim() || scanning) return;
     setScanning(true);
     setScanError("");
+    setUnregisteredCode(null);
     const code = barcodeValue(rawValue);
 
     try {
@@ -103,7 +105,7 @@ export default function ScanPage() {
       // Also recognize ordinary product barcodes whose value is the Part No.
       const item = items.find((candidate) => candidate.partNo.replace(/\s/g, "").toUpperCase() === code);
       if (!item) {
-        setScanError(`PART TIDAK COCOK — kode terbaca: ${code}. Barcode part ini belum terdaftar.`);
+        setUnregisteredCode(code);
         return;
       }
       registerScan({
@@ -116,6 +118,7 @@ export default function ScanPage() {
         destination: "",
       });
     } catch (error) {
+      setUnregisteredCode(null);
       setScanError(error instanceof Error ? error.message : "Data barcode gagal diperiksa.");
     } finally {
       setScanning(false);
@@ -195,7 +198,7 @@ export default function ScanPage() {
           <select
             id="expected-part"
             value={expectedItemId}
-            onChange={(event) => { setExpectedItemId(event.target.value); scanHistoryRef.current = []; setScanHistory([]); setScanError(""); }}
+            onChange={(event) => { setExpectedItemId(event.target.value); scanHistoryRef.current = []; setScanHistory([]); setScanError(""); setUnregisteredCode(null); }}
             style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
             disabled={cameraOpen}
           >
@@ -208,7 +211,7 @@ export default function ScanPage() {
             id="expected-destination"
             list="scan-destination-options"
             value={expectedDestination}
-            onChange={(event) => { setExpectedDestination(event.target.value); scanHistoryRef.current = []; setScanHistory([]); setScanError(""); }}
+            onChange={(event) => { setExpectedDestination(event.target.value); scanHistoryRef.current = []; setScanHistory([]); setScanError(""); setUnregisteredCode(null); }}
             placeholder="Pilih atau ketik tujuan, contoh: PLANT 2"
             disabled={cameraOpen}
             style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
@@ -237,7 +240,20 @@ export default function ScanPage() {
         </section>
 
         <section style={{ background: "white", borderRadius: 14, padding: 20, boxShadow: "0 1px 4px rgba(0,0,0,0.07)", minHeight: 250 }} aria-live="polite">
-          {!scannedProduct ? (
+          {unregisteredCode ? (
+            <div role="alert" style={{ minHeight: 210, display: "grid", placeContent: "center", gap: 10, textAlign: "center", color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: 20 }}>
+              <XCircle size={38} style={{ margin: "0 auto" }} />
+              <strong style={{ fontSize: 20 }}>PART TIDAK COCOK</strong>
+              <span>Barcode belum terdaftar pada data item.</span>
+              <code style={{ color: "#7f1d1d", overflowWrap: "anywhere" }}>Kode terbaca: {unregisteredCode}</code>
+            </div>
+          ) : scanError ? (
+            <div role="alert" style={{ minHeight: 210, display: "grid", placeContent: "center", gap: 10, textAlign: "center", color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: 20 }}>
+              <XCircle size={38} style={{ margin: "0 auto" }} />
+              <strong style={{ fontSize: 20 }}>SCAN DITOLAK</strong>
+              <span>{scanError}</span>
+            </div>
+          ) : !scannedProduct ? (
             <div style={{ height: "100%", minHeight: 210, display: "grid", placeItems: "center", textAlign: "center", color: "#94a3b8" }}>
               <div><ScanLine size={42} style={{ margin: "0 auto 10px", opacity: 0.55 }} /><div style={{ fontWeight: 600 }}>Hasil scan akan tampil di sini</div></div>
             </div>
