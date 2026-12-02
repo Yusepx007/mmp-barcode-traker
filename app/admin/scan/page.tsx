@@ -44,6 +44,7 @@ export default function ScanPage() {
   const [scanError, setScanError] = useState("");
   const [unregisteredCode, setUnregisteredCode] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [scanPaused, setScanPaused] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [scanHistory, setScanHistory] = useState<ScannedProduct[]>([]);
   const [scanCounts, setScanCounts] = useState({ total: 0, matching: 0, mismatch: 0 });
@@ -129,6 +130,7 @@ export default function ScanPage() {
     cameraControlsRef.current?.stop();
     cameraControlsRef.current = null;
     cameraLockRef.current = false;
+    setScanPaused(false);
     setCameraOpen(false);
   }, []);
 
@@ -143,6 +145,8 @@ export default function ScanPage() {
       setCameraError("Pilih part dan isi tujuan terlebih dahulu.");
       return;
     }
+    cameraLockRef.current = false;
+    setScanPaused(false);
     try {
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
       const reader = new BrowserMultiFormatReader();
@@ -159,9 +163,8 @@ export default function ScanPage() {
         (result) => {
           if (!result || cameraLockRef.current) return;
           cameraLockRef.current = true;
-          const value = result.getText();          void handleScannedCode(value).finally(() => {
-            window.setTimeout(() => { cameraLockRef.current = false; }, 1400);
-          });
+          const value = result.getText();          setScanPaused(true);
+          void handleScannedCode(value);
         },
       );
       cameraControlsRef.current = controls;
@@ -224,8 +227,8 @@ export default function ScanPage() {
                 <Camera size={17} /> Buka Kamera untuk Scan
               </button>
             ) : (
-              <button type="button" onClick={stopCamera} style={{ flex: 1, display: "flex", justifyContent: "center", alignItems: "center", gap: 8, minHeight: 42, border: "1px solid #fecaca", borderRadius: 9, background: "#fef2f2", color: "#b91c1c", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
-                <CameraOff size={17} /> Tutup Kamera
+              <button type="button" onClick={() => { if (scanPaused) { cameraLockRef.current = false; setScanPaused(false); setScanError(""); setUnregisteredCode(null); } else stopCamera(); }} style={{ flex: 1, display: "flex", justifyContent: "center", alignItems: "center", gap: 8, minHeight: 42, border: "1px solid #fecaca", borderRadius: 9, background: "#fef2f2", color: "#b91c1c", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+                {scanPaused ? <><Camera size={17} /> Scan Berikutnya</> : <><CameraOff size={17} /> Jeda Scan</>}
               </button>
             )}
           </div>
