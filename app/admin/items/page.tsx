@@ -20,7 +20,7 @@ import {
   Upload,
 } from "lucide-react";
 
-const EXCEL_HEADERS = ["Part No", "Nama Part", "Plan", "Total Set", "Lot No", "No. Slip"];
+const EXCEL_HEADERS = ["Part No", "Nama Part", "Plan", "Total Set", "No. Slip"];
 
 type ImportProblem = { row: number; message: string };
 
@@ -66,6 +66,7 @@ function prepareImportedItems(rows: unknown[][], existing: Item[]) {
     if (!row.some((cell) => String(cell ?? "").trim())) return;
     const partNo = String(row[indices.partNo] ?? "").trim();
     const partName = String(row[indices.partName] ?? "").trim();
+    if (/^contoh\b/i.test(partNo)) return;
     if (!partNo && !partName) return;
     const setText = String(row[indices.set] ?? "").trim().replace(/,/g, "");
     const totalSet = Number(setText);
@@ -111,7 +112,28 @@ function ItemImportModal({
   const downloadTemplate = async () => {
     const XLSX = await import("xlsx");
     const workbook = XLSX.utils.book_new();
-    const sheet = XLSX.utils.aoa_to_sheet([EXCEL_HEADERS, ["67212SAA 3002", "PATCH R FR DOOR HINGE UP", "HPM 024WE", 60, "", "264210009467"]]);
+    const blankRows = Array.from({ length: 20 }, () => EXCEL_HEADERS.map(() => ""));
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ["TEMPLATE DATA ITEM MMP"],
+      ["Isi satu part per baris. Kolom wajib: Part No, Nama Part, dan Total Set. Plan dan No. Slip opsional. Baris contoh akan dilewati saat impor."],
+      [],
+      EXCEL_HEADERS,
+      ["CONTOH — HAPUS BARIS INI SEBELUM IMPOR", "PATCH R FR DOOR HINGE UP", "HPM 024WE", 60, "264210009467"],
+      ...blankRows,
+    ]);
+    sheet["!merges"] = [
+      XLSX.utils.decode_range("A1:E1"),
+      XLSX.utils.decode_range("A2:E2"),
+    ];
+    sheet["!cols"] = [
+      { wch: 24 },
+      { wch: 34 },
+      { wch: 18 },
+      { wch: 14 },
+      { wch: 20 },
+    ];
+    sheet["!rows"] = [{ hpt: 26 }, { hpt: 30 }, { hpt: 10 }, { hpt: 22 }];
+    sheet["!autofilter"] = { ref: "A4:E25" };
     XLSX.utils.book_append_sheet(workbook, sheet, "Data Item");
     XLSX.writeFile(workbook, "template-data-item-mmp.xlsx");
   };
@@ -175,7 +197,7 @@ function ItemImportModal({
           {fileName && <span style={{ color: "#64748b", fontSize: 12 }}>{fileName}</span>}
         </div>
         <div style={{ color: "#64748b", background: "#f8fafc", borderRadius: 9, padding: 12, fontSize: 12, lineHeight: 1.6, marginBottom: 14 }}>
-          Kolom wajib: <b>Part No</b>, <b>Nama Part</b>, dan <b>Total Set</b>. Plan, Lot No, dan No. Slip boleh kosong. Part No duplikat akan dilewati.
+          Kolom wajib: <b>Part No</b>, <b>Nama Part</b>, dan <b>Total Set</b>. Plan dan No. Slip boleh kosong. Part No duplikat akan dilewati.
         </div>
         {(prepared.length > 0 || duplicateCount > 0 || problems.length > 0) && <div style={{ marginBottom: 14 }}>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, color: "#334155", fontSize: 13, marginBottom: 8 }}><span><b>{prepared.length}</b> siap diimpor</span><span><b>{duplicateCount}</b> duplikat dilewati</span><span><b>{problems.length}</b> baris perlu diperbaiki</span></div>
