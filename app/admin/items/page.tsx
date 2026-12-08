@@ -303,6 +303,12 @@ function ItemModal({
               <input type="text" value={form.plan} onChange={e => setForm({ ...form, plan: e.target.value })} placeholder="cth: HPM 034WE" />
             </div>
 
+            <div style={{ gridColumn: "1 / -1" }}>
+              <label>Barcode Produk</label>
+              <input type="text" value={form.productBarcode ?? ""} onChange={e => setForm({ ...form, productBarcode: e.target.value })} onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }} placeholder="Scan atau isi kode di bawah nomor part" />
+              <p style={{ color: "#64748b", fontSize: 11, lineHeight: 1.5, margin: "5px 0 0" }}>Pakai scanner fisik saat kolom ini aktif, atau masukkan hasil scan barcode part. Jangan masukkan barcode kecil di bawah angka jumlah. Jika memakai Excel, ubah kolom ini ke format Text agar nol di awal tidak hilang.</p>
+            </div>
+
             {/* Part Name — full width */}
             <div style={{ gridColumn: "1 / -1" }}>
               <label>Nama Part <span style={{ color: "#ef4444" }}>*</span></label>
@@ -310,12 +316,6 @@ function ItemModal({
                 <Package size={14} style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
                 <input type="text" required value={form.partName} onChange={e => setForm({ ...form, partName: e.target.value })} placeholder="cth: PATCH R FR DOOR HINGE UP" style={{ paddingLeft: "32px" }} />
               </div>
-            </div>
-
-            <div style={{ gridColumn: "1 / -1" }}>
-              <label>Barcode Produk</label>
-              <input type="text" value={form.productBarcode ?? ""} onChange={e => setForm({ ...form, productBarcode: e.target.value })} onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }} placeholder="Scan atau isi kode di bawah nomor part" />
-              <p style={{ color: "#64748b", fontSize: 11, lineHeight: 1.5, margin: "5px 0 0" }}>Pakai scanner fisik saat kolom ini aktif, atau masukkan hasil scan barcode part. Jangan masukkan barcode kecil di bawah angka jumlah. Jika memakai Excel, ubah kolom ini ke format Text agar nol di awal tidak hilang.</p>
             </div>
 
             {/* Total quantity */}
