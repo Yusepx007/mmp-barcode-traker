@@ -64,7 +64,6 @@ export default function ScanPage() {
   const [scanError, setScanError] = useState("");
   const [unregisteredCode, setUnregisteredCode] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [scanPaused, setScanPaused] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [scanHint, setScanHint] = useState("");
   const [scanHistory, setScanHistory] = useState<ScannedProduct[]>([]);
@@ -72,12 +71,28 @@ export default function ScanPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const cameraControlsRef = useRef<{ stop: () => void } | null>(null);
   const cameraLockRef = useRef(false);
+  const lockedCodeRef = useRef("");
+  const processingScanRef = useRef(false);
+  const releaseScanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ignoredQuantityCodeRef = useRef("");
   const scanHistoryRef = useRef<ScannedProduct[]>([]);
   const scannedProduct = scanHistory[0] ?? null;
   const scannedDifference = scannedProduct?.matches === false
     ? getPartNoDifference(scannedProduct.expectedPartNo, scannedProduct.partNo)
     : null;
+
+  const announceMismatch = useCallback(() => {
+    if (typeof window === "undefined") return;
+    navigator.vibrate?.([180, 70, 180]);
+    const playBeep = () => {
+      const sound = new Audio("/audio/barcode-scanner-error.mp3");
+      void sound.play().catch(() => {
+        // Browser sound may be muted or blocked; the red result remains visible.
+      });
+    };
+    playBeep();
+    window.setTimeout(playBeep, 360);
+  }, []);
 
   const registerScan = useCallback((product: Omit<ScannedProduct, "expectedPartNo" | "expectedDestination" | "matches" | "scannedAt">) => {
     const expectedPartNo = items.find((item) => item.id === expectedItemId)?.partNo ?? "";
@@ -95,7 +110,8 @@ export default function ScanPage() {
       matching: counts.matching + (matches === true ? 1 : 0),
       mismatch: counts.mismatch + (matches === false ? 1 : 0),
     }));
-  }, [expectedDestination, expectedItemId, items]);
+    if (matches === false) announceMismatch();
+  }, [announceMismatch, expectedDestination, expectedItemId, items]);
 
   const handleScannedCode = useCallback(async (rawValue: string) => {
     if (!rawValue.trim() || scanning) return;
@@ -143,6 +159,7 @@ export default function ScanPage() {
         ?? items.find((candidate) => candidate.partNo.replace(/\s/g, "").toUpperCase() === code);
       if (!item) {
         setUnregisteredCode(code);
+        announceMismatch();
         return;
       }
       registerScan({
@@ -159,14 +176,17 @@ export default function ScanPage() {
     } finally {
       setScanning(false);
     }
-  }, [items, registerScan, scanning]);
+  }, [announceMismatch, items, registerScan, scanning]);
 
   const stopCamera = useCallback(() => {
     cameraControlsRef.current?.stop();
     cameraControlsRef.current = null;
+    if (releaseScanTimerRef.current) clearTimeout(releaseScanTimerRef.current);
+    releaseScanTimerRef.current = null;
     cameraLockRef.current = false;
+    lockedCodeRef.current = "";
+    processingScanRef.current = false;
     ignoredQuantityCodeRef.current = "";
-    setScanPaused(false);
     setScanHint("");
     setCameraOpen(false);
   }, []);
@@ -183,7 +203,9 @@ export default function ScanPage() {
       return;
     }
     cameraLockRef.current = false;
-    setScanPaused(false);
+    lockedCodeRef.current = "";
+    processingScanRef.current = false;
+    setScanHint("");
     try {
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
       const reader = new BrowserMultiFormatReader();
@@ -198,7 +220,18 @@ export default function ScanPage() {
         { video: videoConstraints },
         videoRef.current!,
         (result) => {
-          if (!result || cameraLockRef.current) return;
+          if (!result) {
+            if (cameraLockRef.current && !processingScanRef.current && !releaseScanTimerRef.current) {
+              releaseScanTimerRef.current = setTimeout(() => {
+                cameraLockRef.current = false;
+                lockedCodeRef.current = "";
+                releaseScanTimerRef.current = null;
+              }, 500);
+            }
+            return;
+          }
+          if (releaseScanTimerRef.current) clearTimeout(releaseScanTimerRef.current);
+          releaseScanTimerRef.current = null;
           const value = barcodeValue(result.getText());
           const isRegisteredProductCode = items.some((item) => item.productBarcode.replace(/\s/g, "").toUpperCase() === value
             || item.partNo.replace(/\s/g, "").toUpperCase() === value);
@@ -210,10 +243,13 @@ export default function ScanPage() {
             return;
           }
           ignoredQuantityCodeRef.current = "";
+          if (processingScanRef.current) return;
+          if (cameraLockRef.current && lockedCodeRef.current === value) return;
           cameraLockRef.current = true;
+          lockedCodeRef.current = value;
+          processingScanRef.current = true;
           setScanHint("");
-          setScanPaused(true);
-          void handleScannedCode(value);
+          void handleScannedCode(value).finally(() => { processingScanRef.current = false; });
         },
       );
       cameraControlsRef.current = controls;
@@ -231,7 +267,10 @@ export default function ScanPage() {
     }
   };
 
-  useEffect(() => () => cameraControlsRef.current?.stop(), []);
+  useEffect(() => () => {
+    cameraControlsRef.current?.stop();
+    if (releaseScanTimerRef.current) clearTimeout(releaseScanTimerRef.current);
+  }, []);
 
   return (
     <div style={{ padding: 24, maxWidth: 1000, animation: "fadeIn 0.3s ease-out" }}>
@@ -276,8 +315,8 @@ export default function ScanPage() {
                 <Camera size={17} /> Buka Kamera untuk Scan
               </button>
             ) : (
-              <button type="button" onClick={() => { if (scanPaused) { cameraLockRef.current = false; setScanPaused(false); setScanError(""); setUnregisteredCode(null); setScanHint(""); } else stopCamera(); }} style={{ flex: 1, display: "flex", justifyContent: "center", alignItems: "center", gap: 8, minHeight: 42, border: "1px solid #fecaca", borderRadius: 9, background: "#fef2f2", color: "#b91c1c", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
-                {scanPaused ? <><Camera size={17} /> Scan Berikutnya</> : <><CameraOff size={17} /> Jeda Scan</>}
+              <button type="button" onClick={stopCamera} style={{ flex: 1, display: "flex", justifyContent: "center", alignItems: "center", gap: 8, minHeight: 42, border: "1px solid #fecaca", borderRadius: 9, background: "#fef2f2", color: "#b91c1c", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+                <CameraOff size={17} /> Tutup Kamera
               </button>
             )}
           </div>
@@ -288,6 +327,7 @@ export default function ScanPage() {
           </div>
 
           {scanHint && <div role="status" style={{ color: "#854d0e", background: "#fefce8", border: "1px solid #fde68a", borderRadius: 9, padding: 11, marginTop: 10, fontSize: 12 }}>{scanHint}</div>}
+          {cameraOpen && <div role="status" style={{ color: "#475569", background: "#f8fafc", borderRadius: 9, padding: 10, marginTop: 10, fontSize: 12 }}>Geser ke barcode berikutnya; kamera tetap memindai. Scan yang salah akan berbunyi dua kali.</div>}
           {cameraError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 10, fontSize: 12 }}>{cameraError}</div>}
           {scanError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 12, fontSize: 12 }}>{scanError}</div>}
         </section>
@@ -315,7 +355,7 @@ export default function ScanPage() {
               <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 10, background: scannedProduct.matches === true ? "#ecfdf5" : scannedProduct.matches === false ? "#fef2f2" : "#eff6ff", color: scannedProduct.matches === true ? "#15803d" : scannedProduct.matches === false ? "#b91c1c" : "#0E3B8F", marginBottom: 16 }}>
                 {scannedProduct.matches === true ? <CheckCircle size={22} /> : scannedProduct.matches === false ? <XCircle size={22} /> : <Package size={22} />}
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: 16 }}>{scannedProduct.matches === true ? "BARANG SESUAI" : scannedProduct.matches === false ? "SCAN DITOLAK" : "BARCODE TERDETEKSI"}</div>
+                  <div style={{ fontWeight: 800, fontSize: 16 }}>{scannedProduct.matches === true ? "BARANG SESUAI" : scannedProduct.matches === false ? "SCAN TIDAK SESUAI" : "BARCODE TERDETEKSI"}</div>
                   {scannedProduct.matches === false && <div style={{ fontSize: 12, marginTop: 5, lineHeight: 1.6, overflowWrap: "anywhere" }}>
                     <div>Dipilih: <code style={{ fontWeight: 800 }}>{scannedProduct.expectedPartNo}</code></div>
                     <div>Terbaca: <code style={{ fontWeight: 800 }}>{scannedProduct.partNo}</code></div>
