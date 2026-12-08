@@ -589,9 +589,9 @@ export default function ItemsPage() {
                     <span style={{ fontWeight: 800, fontSize: "13px", color: "#0E3B8F", fontFamily: "monospace" }}>
                       {item.partNo}
                     </span>
-                    <div title={item.productBarcode || "Barcode produk belum didaftarkan"} style={{ marginTop: 4, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 10, color: item.productBarcode ? "#64748b" : "#b45309", fontFamily: item.productBarcode ? "monospace" : "inherit" }}>
-                      {item.productBarcode ? `Barcode: ${item.productBarcode}` : "Barcode produk belum didaftarkan"}
-                    </div>
+                    {item.productBarcode && <div title={item.productBarcode} style={{ marginTop: 4, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 10, color: "#64748b", fontFamily: "monospace" }}>
+                      Barcode: {item.productBarcode}
+                    </div>}
                   </td>
 
                   {/* Part Name */}
