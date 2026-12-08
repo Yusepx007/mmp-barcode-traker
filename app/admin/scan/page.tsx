@@ -25,6 +25,22 @@ function normalizePartNo(value: string) {
   return value.trim().toUpperCase().replace(/\s+/g, " ");
 }
 
+function getPartNoDifference(expected: string, actual: string) {
+  const expectedCode = expected.replace(/\s/g, "").toUpperCase();
+  const actualCode = actual.replace(/\s/g, "").toUpperCase();
+  const limit = Math.max(expectedCode.length, actualCode.length);
+  for (let index = 0; index < limit; index++) {
+    if (expectedCode[index] !== actualCode[index]) {
+      return {
+        position: index + 1,
+        expected: expectedCode[index] ?? "(tidak ada)",
+        actual: actualCode[index] ?? "(tidak ada)",
+      };
+    }
+  }
+  return null;
+}
+
 function barcodeValue(rawValue: string) {
   try {
     const url = new URL(rawValue);
@@ -59,6 +75,9 @@ export default function ScanPage() {
   const ignoredQuantityCodeRef = useRef("");
   const scanHistoryRef = useRef<ScannedProduct[]>([]);
   const scannedProduct = scanHistory[0] ?? null;
+  const scannedDifference = scannedProduct?.matches === false
+    ? getPartNoDifference(scannedProduct.expectedPartNo, scannedProduct.partNo)
+    : null;
 
   const registerScan = useCallback((product: Omit<ScannedProduct, "expectedPartNo" | "expectedDestination" | "matches" | "scannedAt">) => {
     const expectedPartNo = items.find((item) => item.id === expectedItemId)?.partNo ?? "";
@@ -296,8 +315,12 @@ export default function ScanPage() {
               <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 10, background: scannedProduct.matches === true ? "#ecfdf5" : scannedProduct.matches === false ? "#fef2f2" : "#eff6ff", color: scannedProduct.matches === true ? "#15803d" : scannedProduct.matches === false ? "#b91c1c" : "#0E3B8F", marginBottom: 16 }}>
                 {scannedProduct.matches === true ? <CheckCircle size={22} /> : scannedProduct.matches === false ? <XCircle size={22} /> : <Package size={22} />}
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: 16 }}>{scannedProduct.matches === true ? "BARANG SESUAI" : scannedProduct.matches === false ? "PART TIDAK COCOK" : "BARCODE TERDETEKSI"}</div>
-                  {scannedProduct.matches === false && <div style={{ fontSize: 12, marginTop: 3 }}>Seharusnya {scannedProduct.expectedPartNo}, terbaca {scannedProduct.partNo}.</div>}
+                  <div style={{ fontWeight: 800, fontSize: 16 }}>{scannedProduct.matches === true ? "BARANG SESUAI" : scannedProduct.matches === false ? "SCAN DITOLAK" : "BARCODE TERDETEKSI"}</div>
+                  {scannedProduct.matches === false && <div style={{ fontSize: 12, marginTop: 5, lineHeight: 1.6, overflowWrap: "anywhere" }}>
+                    <div>Dipilih: <code style={{ fontWeight: 800 }}>{scannedProduct.expectedPartNo}</code></div>
+                    <div>Terbaca: <code style={{ fontWeight: 800 }}>{scannedProduct.partNo}</code></div>
+                    {scannedDifference && <div style={{ marginTop: 4, fontWeight: 800 }}>Karakter ke-{scannedDifference.position}: <code>{scannedDifference.expected}</code> ≠ <code>{scannedDifference.actual}</code></div>}
+                  </div>}
                   {scannedProduct.matches === null && <div style={{ fontSize: 12, marginTop: 3 }}>Part pembanding belum dipilih sebelum scan.</div>}
                 </div>
               </div>
