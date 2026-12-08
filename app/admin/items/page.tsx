@@ -509,7 +509,6 @@ export default function ItemsPage() {
                   { key: "partName",  label: "Nama Part" },
                   { key: "plan",      label: "Plan" },
                   { key: "totalSet", label: "Total Set" },
-                  { key: "lot",       label: "Lot No." },
                 ].map(col => (
                   <th
                     key={col.key}
@@ -530,7 +529,7 @@ export default function ItemsPage() {
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: "48px", textAlign: "center", color: "#94a3b8" }}>
+                  <td colSpan={5} style={{ padding: "48px", textAlign: "center", color: "#94a3b8" }}>
                     <Package size={36} color="#e2e8f0" style={{ margin: "0 auto 10px", display: "block" }} />
                     Tidak ada item ditemukan
                   </td>
@@ -564,11 +563,6 @@ export default function ItemsPage() {
                   {/* Total quantity */}
                   <td style={{ padding: "12px 14px", fontSize: "13px", color: "#1e293b", fontWeight: 600 }}>
                     {item.totalSet} set
-                  </td>
-
-                  {/* Lot */}
-                  <td style={{ padding: "12px 14px", fontSize: "11px", color: "#64748b", fontFamily: "monospace", maxWidth: "160px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {item.lot || "—"}
                   </td>
 
                   {/* Actions */}
