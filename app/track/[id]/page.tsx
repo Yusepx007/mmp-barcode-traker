@@ -12,8 +12,10 @@ type BarcodeDetails = {
   part_name: string;
   plan: string;
   destination: string;
-  qty: number;
-  total_qty: number;
+  set_count?: number;
+  total_set?: number;
+  qty?: number;
+  total_qty?: number;
   total_box: number;
   box_number: number;
   lot_no: string;
@@ -34,11 +36,24 @@ export default function TrackPage() {
     const load = async () => {
       try {
         const supabase = createClient();
-        const { data: row, error: queryError } = await supabase
+        let { data: row, error: queryError } = await supabase
           .from("barcodes")
-          .select("code, part_no, part_name, plan, destination, qty, total_qty, total_box, box_number, lot_no, slip_no, delivery_at")
+          .select("code, part_no, part_name, plan, destination, set_count, total_set, total_box, box_number, lot_no, slip_no, delivery_at")
           .eq("code", code)
           .maybeSingle();
+        if (queryError && (queryError.code === "42703" || queryError.code === "PGRST204" || /set_count|total_set/i.test(queryError.message))) {
+          const legacy = await supabase
+            .from("barcodes")
+            .select("code, part_no, part_name, plan, destination, qty, total_qty, total_box, box_number, lot_no, slip_no, delivery_at")
+            .eq("code", code)
+            .maybeSingle();
+          queryError = legacy.error;
+          row = legacy.data as typeof row;
+          if (row) {
+            row.set_count = (legacy.data as unknown as { qty: number }).qty;
+            row.total_set = (legacy.data as unknown as { total_qty: number }).total_qty;
+          }
+        }
         if (queryError) throw queryError;
         if (active) {
           setData(row as BarcodeDetails | null);
@@ -102,8 +117,8 @@ export default function TrackPage() {
           <div style={{ color: "#0e3b8f", fontWeight: 700, fontSize: 13, marginTop: 5 }}>{data.part_no}</div>
           <div style={{ height: 1, background: "#e8eef6", margin: "14px 0" }} />
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            <div style={{ background: "#fff", borderRadius: 14, padding: "13px 14px", boxShadow: "0 2px 10px #0f172a12" }}><span style={{ display: "block", color: "#64748b", fontSize: 11 }}>Isi box ini</span><strong style={{ color: "#0e3b8f", fontSize: 22 }}>{data.qty}</strong><span style={{ color: "#64748b", fontSize: 11, marginLeft: 5 }}>pcs</span></div>
-            <div style={{ background: "#155aa4", borderRadius: 14, padding: "13px 14px", color: "white" }}><span style={{ display: "block", opacity: .8, fontSize: 11 }}>Total pengiriman</span><strong style={{ fontSize: 20 }}>{data.total_qty}</strong><span style={{ opacity: .85, fontSize: 11, marginLeft: 5 }}>pcs / {data.total_box} box</span></div>
+            <div style={{ background: "#fff", borderRadius: 14, padding: "13px 14px", boxShadow: "0 2px 10px #0f172a12" }}><span style={{ display: "block", color: "#64748b", fontSize: 11 }}>Isi box ini</span><strong style={{ color: "#0e3b8f", fontSize: 22 }}>{data.set_count}</strong><span style={{ color: "#64748b", fontSize: 11, marginLeft: 5 }}>set</span></div>
+            <div style={{ background: "#155aa4", borderRadius: 14, padding: "13px 14px", color: "white" }}><span style={{ display: "block", opacity: .8, fontSize: 11 }}>Total pengiriman</span><strong style={{ fontSize: 20 }}>{data.total_set}</strong><span style={{ opacity: .85, fontSize: 11, marginLeft: 5 }}>set / {data.total_box} box</span></div>
           </div>
         </article>
 

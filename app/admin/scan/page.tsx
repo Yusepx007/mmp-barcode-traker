@@ -10,7 +10,7 @@ type ScannedProduct = {
   partNo: string;
   partName: string;
   plan: string;
-  qty?: number;
+  setCount?: number;
   boxNumber?: number;
   totalBox?: number;
   slipNo: string;
@@ -34,6 +34,10 @@ function barcodeValue(rawValue: string) {
     // A scanner can return a plain barcode value instead of a URL.
   }
   return rawValue.trim().replace(/\s/g, "").toUpperCase();
+}
+
+function isMissingSetCount(error: { code?: string; message?: string }) {
+  return error.code === "42703" || error.code === "PGRST204" || error.message?.toLowerCase().includes("set_count");
 }
 
 export default function ScanPage() {
@@ -81,11 +85,21 @@ export default function ScanPage() {
 
     try {
       const supabase = createClient();
-      const { data: barcode, error: barcodeError } = await supabase
+      let { data: barcode, error: barcodeError } = await supabase
         .from("barcodes")
-        .select("code, part_no, part_name, plan, qty, box_number, total_box, slip_no, destination")
+        .select("code, part_no, part_name, plan, set_count, box_number, total_box, slip_no, destination")
         .eq("code", code)
         .maybeSingle();
+      if (barcodeError && isMissingSetCount(barcodeError)) {
+        const legacy = await supabase
+          .from("barcodes")
+          .select("code, part_no, part_name, plan, qty, box_number, total_box, slip_no, destination")
+          .eq("code", code)
+          .maybeSingle();
+        barcodeError = legacy.error;
+        barcode = legacy.data as typeof barcode;
+        if (barcode) barcode.set_count = (legacy.data as unknown as { qty: number }).qty;
+      }
       if (barcodeError) throw barcodeError;
 
       if (barcode) {
@@ -94,7 +108,7 @@ export default function ScanPage() {
           partNo: barcode.part_no,
           partName: barcode.part_name,
           plan: barcode.plan,
-          qty: barcode.qty,
+          setCount: barcode.set_count,
           boxNumber: barcode.box_number,
           totalBox: barcode.total_box,
           slipNo: barcode.slip_no,
@@ -114,7 +128,7 @@ export default function ScanPage() {
         partNo: item.partNo,
         partName: item.partName,
         plan: item.plan,
-        qty: item.totalQty,
+        setCount: item.totalSet,
         slipNo: item.slipNo,
         destination: "",
       });
@@ -275,7 +289,7 @@ export default function ScanPage() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
                 {[
                   ["Plan", scannedProduct.plan || "—"],
-                  ["Qty label", scannedProduct.qty == null ? "—" : `${scannedProduct.qty} pcs`],
+                  ["Jumlah set pada label", scannedProduct.setCount == null ? "—" : `${scannedProduct.setCount} set`],
                   ["Box", scannedProduct.boxNumber ? `${scannedProduct.boxNumber} / ${scannedProduct.totalBox}` : "Label part"],
                   ["No. Slip", scannedProduct.slipNo || "—"],
                   ["Tujuan barcode", scannedProduct.destination || "Tidak ada di barcode"],

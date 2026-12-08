@@ -17,7 +17,7 @@ interface Part {
   partName: string;
   plan: string;
   destination: string;
-  qty: number;
+  totalSet: number;
   lot: string;
   slipNo: string;
 }
@@ -82,8 +82,8 @@ function toDateTimeInput(value: string | null): string {
 
 async function buildPrintHTML(part: Part, settings: LabelSettings, codes: string[]): Promise<string> {
   const { cols, rows, h, qr, fs } = labelDims(settings.perPage, settings.labelSize);
-  if (settings.labelCount < 1 || settings.labelCount > part.qty) {
-    throw new Error("Jumlah box harus antara 1 dan total pcs.");
+  if (settings.labelCount < 1 || settings.labelCount > part.totalSet) {
+    throw new Error("Jumlah box harus antara 1 dan total set.");
   }
 
   // Each box needs its own QR so its scan code matches the printed code.
@@ -216,7 +216,7 @@ ${pages}
 /* ------------------------------------------------------------------ */
 /*  Label preview card (screen only)                                     */
 /* ------------------------------------------------------------------ */
-function LabelPreviewCard({ part, boxNum, pcs }: { part: Part; boxNum: number; pcs: number }) {
+function LabelPreviewCard({ part, boxNum, setCount }: { part: Part; boxNum: number; setCount: number }) {
   const code = `${part.barcodePrefix}${String(boxNum).padStart(4, "0")}`;
   return (
     <div style={{ border: "1.5px solid #0E3B8F", borderRadius: "8px", padding: "8px", background: "white", display: "flex", flexDirection: "column", alignItems: "center", gap: "5px" }}>
@@ -226,7 +226,7 @@ function LabelPreviewCard({ part, boxNum, pcs }: { part: Part; boxNum: number; p
       <div style={{ fontSize: "7px", fontWeight: 600, color: "#475569", textAlign: "center", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {part.partName}
       </div>
-      <div style={{ fontSize: "7px", color: "#64748b" }}>{pcs} pcs · Box {boxNum}</div>
+      <div style={{ fontSize: "7px", color: "#64748b" }}>{setCount} set · Box {boxNum}</div>
       <div style={{ width: "52px", height: "52px", border: "1px solid #e2e8f0", borderRadius: "4px", display: "flex", alignItems: "center", justifyContent: "center", background: "#f8fafc" }}>
         <QRCodeSVG value={trackingUrl(code)} size={36} fgColor="#0E3B8F" />
       </div>
@@ -247,7 +247,7 @@ export default function PrintPage() {
     partName: item.partName,
     plan: item.plan,
     destination: "",
-    qty: item.totalQty,
+    totalSet: item.totalSet,
     lot: item.lot,
     slipNo: item.slipNo,
   }));
@@ -386,7 +386,7 @@ export default function PrintPage() {
                   <div style={{ fontWeight: 700, fontSize: "13px", color: "#0E3B8F", fontFamily: "monospace" }}>{p.partNo}</div>
                   <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px", lineHeight: 1.3 }}>{p.partName}</div>
                   <div style={{ marginTop: "6px" }}>
-                    <span style={{ background: "#dbeafe", color: "#1d4ed8", padding: "2px 7px", borderRadius: "999px", fontSize: "10px", fontWeight: 600 }}>{p.qty} pcs</span>
+                    <span style={{ background: "#dbeafe", color: "#1d4ed8", padding: "2px 7px", borderRadius: "999px", fontSize: "10px", fontWeight: 600 }}>{p.totalSet} set</span>
                   </div>
                 </button>
               ))}
@@ -417,7 +417,7 @@ export default function PrintPage() {
                   id="label-count"
                   type="number"
                   min={1}
-                  max={selectedPart.qty}
+                  max={selectedPart.totalSet}
                   disabled={batchExists}
                   value={settings.labelCount}
                   onChange={(event) => {
@@ -425,7 +425,7 @@ export default function PrintPage() {
                     if (!Number.isInteger(value)) return;
                     setSettings((current) => ({
                       ...current,
-                      labelCount: Math.max(1, Math.min(value, selectedPart.qty)),
+                      labelCount: Math.max(1, Math.min(value, selectedPart.totalSet)),
                     }));
                   }}
                 />
@@ -434,7 +434,7 @@ export default function PrintPage() {
                     ? scheduleLocked
                       ? "Batch barcode sudah ada. Cetak ulang memakai tujuan, jumlah box, jadwal, dan kode yang sama."
                       : "Barcode lama sudah ada. Tujuan dan jumlah box tetap; isi jadwal kirim untuk melengkapi data."
-                    : `Total ${selectedPart.qty} pcs dibagi ke ${settings.labelCount} box; sisa pcs masuk ke box terakhir.`}
+                    : `Total ${selectedPart.totalSet} set dibagi ke ${settings.labelCount} box; sisa set masuk ke box terakhir.`}
                 </div>
               </div>
               {/* Kertas */}
@@ -506,10 +506,10 @@ export default function PrintPage() {
 
               <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: "8px", marginBottom: "12px" }}>
                   {Array.from({ length: previewCount }).map((_, idx) => {
-                    const baseQty = Math.floor(selectedPart.qty / settings.labelCount);
-                    const remainder = selectedPart.qty % settings.labelCount;
-                    const pcs = idx === settings.labelCount - 1 ? baseQty + remainder : baseQty;
-                    return <LabelPreviewCard key={idx} part={{ ...selectedPart, destination: printDestination.trim() }} boxNum={idx + 1} pcs={pcs} />;
+                    const baseSet = Math.floor(selectedPart.totalSet / settings.labelCount);
+                    const remainder = selectedPart.totalSet % settings.labelCount;
+                    const setCount = idx === settings.labelCount - 1 ? baseSet + remainder : baseSet;
+                    return <LabelPreviewCard key={idx} part={{ ...selectedPart, destination: printDestination.trim() }} boxNum={idx + 1} setCount={setCount} />;
                   })}
               </div>
 

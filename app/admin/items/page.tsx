@@ -20,7 +20,7 @@ import {
   Upload,
 } from "lucide-react";
 
-const EXCEL_HEADERS = ["Part No", "Nama Part", "Plan", "Total Qty (pcs)", "Lot No", "No. Slip"];
+const EXCEL_HEADERS = ["Part No", "Nama Part", "Plan", "Total Set", "Lot No", "No. Slip"];
 
 type ImportProblem = { row: number; message: string };
 
@@ -33,7 +33,7 @@ function prepareImportedItems(rows: unknown[][], existing: Item[]) {
     partNo: ["partno", "partnumber", "partnum", "itemno", "itemnumber", "kodepart", "nomorpart"],
     partName: ["namapart", "partname", "partdescription", "partdesc", "itemdescription", "description"],
     plan: ["plan", "plancode"],
-    qty: ["totalqtypcs", "totalqty", "totalquantity", "quantitypcs", "shipmentqty", "shippedqty", "shippingqty", "qtyshipped", "deliveryqty", "deliveryquantity", "totalshipmentqty", "qtypcs", "quantity", "qty", "pcs"],
+    set: ["totalset", "totalsets", "set", "totalqtyset", "quantityset", "totalqtypcs", "totalqty", "totalquantity", "quantitypcs", "shipmentqty", "shippedqty", "shippingqty", "qtyshipped", "deliveryqty", "deliveryquantity", "totalshipmentqty", "qtypcs", "quantity", "qty", "pcs"],
     lot: ["lot", "lotno", "lotnumber", "kdlotnumber"],
     slip: ["slip", "slipno", "slipnumber", "slipnum"],
   };
@@ -41,20 +41,20 @@ function prepareImportedItems(rows: unknown[][], existing: Item[]) {
     const candidateHeader = row.map(normalizedHeader);
     return columns.partNo.some((name) => candidateHeader.includes(name))
       && columns.partName.some((name) => candidateHeader.includes(name))
-      && columns.qty.some((name) => candidateHeader.includes(name));
+      && columns.set.some((name) => candidateHeader.includes(name));
   });
   if (headerIndex < 0) {
-    throw new Error("Kolom wajib belum dikenali. Gunakan template atau pastikan ada kolom Part No, Nama Part, dan Total Qty (pcs).");
+    throw new Error("Kolom wajib belum dikenali. Gunakan template atau pastikan ada kolom Part No, Nama Part, dan Total Set.");
   }
   const header = rows[headerIndex].map(normalizedHeader);
   const findColumn = (names: string[]) => header.findIndex((value) => names.includes(value));
   const indices = {
     partNo: findColumn(columns.partNo), partName: findColumn(columns.partName),
-    plan: findColumn(columns.plan), qty: findColumn(columns.qty),
+    plan: findColumn(columns.plan), set: findColumn(columns.set),
     lot: findColumn(columns.lot), slip: findColumn(columns.slip),
   };
-  if (indices.partNo < 0 || indices.partName < 0 || indices.qty < 0) {
-    throw new Error("Kolom wajib belum dikenali. Gunakan template atau pastikan ada kolom Part No, Nama Part, dan Total Qty (pcs).");
+  if (indices.partNo < 0 || indices.partName < 0 || indices.set < 0) {
+    throw new Error("Kolom wajib belum dikenali. Gunakan template atau pastikan ada kolom Part No, Nama Part, dan Total Set.");
   }
 
   const seen = new Set(existing.map((item) => item.partNo.replace(/\s/g, "").toUpperCase()));
@@ -67,10 +67,10 @@ function prepareImportedItems(rows: unknown[][], existing: Item[]) {
     const partNo = String(row[indices.partNo] ?? "").trim();
     const partName = String(row[indices.partName] ?? "").trim();
     if (!partNo && !partName) return;
-    const qtyText = String(row[indices.qty] ?? "").trim().replace(/,/g, "");
-    const totalQty = Number(qtyText);
-    if (!partNo || !partName || !Number.isInteger(totalQty) || totalQty < 1) {
-      problems.push({ row: rowNumber, message: "Part No, Nama Part, dan Qty pcs positif wajib diisi." });
+    const setText = String(row[indices.set] ?? "").trim().replace(/,/g, "");
+    const totalSet = Number(setText);
+    if (!partNo || !partName || !Number.isInteger(totalSet) || totalSet < 1) {
+      problems.push({ row: rowNumber, message: "Part No, Nama Part, dan jumlah set positif wajib diisi." });
       return;
     }
     const normalizedPartNo = partNo.replace(/\s/g, "").toUpperCase();
@@ -83,7 +83,7 @@ function prepareImportedItems(rows: unknown[][], existing: Item[]) {
       partNo,
       partName,
       plan: String(row[indices.plan] ?? "").trim(),
-      totalQty,
+      totalSet,
       lot: String(row[indices.lot] ?? "").trim(),
       slipNo: String(row[indices.slip] ?? "").trim(),
     });
@@ -175,11 +175,11 @@ function ItemImportModal({
           {fileName && <span style={{ color: "#64748b", fontSize: 12 }}>{fileName}</span>}
         </div>
         <div style={{ color: "#64748b", background: "#f8fafc", borderRadius: 9, padding: 12, fontSize: 12, lineHeight: 1.6, marginBottom: 14 }}>
-          Kolom wajib: <b>Part No</b>, <b>Nama Part</b>, dan <b>Total Qty (pcs)</b>. Plan, Lot No, dan No. Slip boleh kosong. Part No duplikat akan dilewati.
+          Kolom wajib: <b>Part No</b>, <b>Nama Part</b>, dan <b>Total Set</b>. Plan, Lot No, dan No. Slip boleh kosong. Part No duplikat akan dilewati.
         </div>
         {(prepared.length > 0 || duplicateCount > 0 || problems.length > 0) && <div style={{ marginBottom: 14 }}>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, color: "#334155", fontSize: 13, marginBottom: 8 }}><span><b>{prepared.length}</b> siap diimpor</span><span><b>{duplicateCount}</b> duplikat dilewati</span><span><b>{problems.length}</b> baris perlu diperbaiki</span></div>
-          {prepared.length > 0 && <div style={{ maxHeight: 180, overflow: "auto", border: "1px solid #e2e8f0", borderRadius: 8 }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}><thead style={{ position: "sticky", top: 0, background: "#f8fafc" }}><tr>{["Part No", "Nama Part", "Plan", "Qty"].map((header) => <th key={header} style={{ textAlign: "left", padding: 8, color: "#64748b" }}>{header}</th>)}</tr></thead><tbody>{prepared.slice(0, 8).map((item, index) => <tr key={`${item.partNo}-${index}`} style={{ borderTop: "1px solid #f1f5f9" }}><td style={{ padding: 8 }}>{item.partNo}</td><td style={{ padding: 8 }}>{item.partName}</td><td style={{ padding: 8 }}>{item.plan || "—"}</td><td style={{ padding: 8 }}>{item.totalQty}</td></tr>)}</tbody></table>{prepared.length > 8 && <div style={{ padding: 8, color: "#94a3b8", fontSize: 11 }}>dan {prepared.length - 8} item lainnya</div>}</div>}
+          {prepared.length > 0 && <div style={{ maxHeight: 180, overflow: "auto", border: "1px solid #e2e8f0", borderRadius: 8 }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}><thead style={{ position: "sticky", top: 0, background: "#f8fafc" }}><tr>{["Part No", "Nama Part", "Plan", "Set"].map((header) => <th key={header} style={{ textAlign: "left", padding: 8, color: "#64748b" }}>{header}</th>)}</tr></thead><tbody>{prepared.slice(0, 8).map((item, index) => <tr key={`${item.partNo}-${index}`} style={{ borderTop: "1px solid #f1f5f9" }}><td style={{ padding: 8 }}>{item.partNo}</td><td style={{ padding: 8 }}>{item.partName}</td><td style={{ padding: 8 }}>{item.plan || "—"}</td><td style={{ padding: 8 }}>{item.totalSet}</td></tr>)}</tbody></table>{prepared.length > 8 && <div style={{ padding: 8, color: "#94a3b8", fontSize: 11 }}>dan {prepared.length - 8} item lainnya</div>}</div>}
           {problems.length > 0 && <div style={{ color: "#b91c1c", fontSize: 11, marginTop: 8 }}>{problems.slice(0, 5).map((problem) => <div key={problem.row}>Baris {problem.row}: {problem.message}</div>)}{problems.length > 5 && <div>dan {problems.length - 5} baris lainnya bermasalah</div>}</div>}
         </div>}
         {error && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: 10, fontSize: 12, marginBottom: 12 }}>{error}</div>}
@@ -194,7 +194,7 @@ function ItemImportModal({
 
 const EMPTY_FORM: ItemInput = {
   partNo: "", partName: "", plan: "",
-  totalQty: 30, lot: "", slipNo: "",
+  totalSet: 30, lot: "", slipNo: "",
 };
 
 /* ------------------------------------------------------------------ */
@@ -281,8 +281,8 @@ function ItemModal({
 
             {/* Total quantity */}
             <div>
-              <label>Jumlah Qty (pcs) <span style={{ color: "#ef4444" }}>*</span></label>
-              <input type="number" min={1} required value={form.totalQty} onChange={e => setForm({ ...form, totalQty: +e.target.value })} />
+              <label>Jumlah Set <span style={{ color: "#ef4444" }}>*</span></label>
+              <input type="number" min={1} required value={form.totalSet} onChange={e => setForm({ ...form, totalSet: +e.target.value })} />
             </div>
 
             {/* Slip */}
@@ -298,11 +298,11 @@ function ItemModal({
           </div>
 
           {/* Summary */}
-          {form.partNo && form.totalQty > 0 && (
+          {form.partNo && form.totalSet > 0 && (
             <div style={{ background: "#eff6ff", borderRadius: "10px", padding: "12px 14px", border: "1px solid #bfdbfe", display: "flex", alignItems: "center", gap: "8px" }}>
               <CheckCircle size={15} color="#0E3B8F" />
               <span style={{ fontSize: "13px", color: "#0E3B8F" }}>
-                Total <strong>{form.totalQty} pcs</strong> untuk <strong>{form.partNo}</strong>. Jumlah box dipilih saat cetak barcode.
+                Total <strong>{form.totalSet} set</strong> untuk <strong>{form.partNo}</strong>. Jumlah box dipilih saat cetak barcode.
               </span>
             </div>
           )}
@@ -362,7 +362,7 @@ export default function ItemsPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [editItem, setEditItem] = useState<Item | null>(null);
   const [deleteItem, setDeleteItem] = useState<Item | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const [sortField, setSortField] = useState<keyof Item | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
 
@@ -383,8 +383,8 @@ export default function ItemsPage() {
     else { setSortField(field); setSortDir("asc"); }
   };
 
-  const showToast = (msg: string) => {
-    setToast(msg);
+  const showToast = (message: string, type: "success" | "error" = "success") => {
+    setToast({ message, type });
     setTimeout(() => setToast(null), 2500);
   };
 
@@ -408,7 +408,7 @@ export default function ItemsPage() {
     if (!deleteItem) return;
     void deleteItemFromDb(deleteItem.id).then((result) => {
       if (!result.ok) {
-        showToast("Item memiliki barcode atau tidak dapat dihapus.");
+        showToast(result.error ?? "Item gagal dihapus.", "error");
         return;
       }
       showToast(`Part ${deleteItem.partNo} berhasil dihapus.`);
@@ -423,15 +423,15 @@ export default function ItemsPage() {
   );
 
   /* Summary stats */
-  const totalQty = items.reduce((s, i) => s + i.totalQty, 0);
+  const totalSet = items.reduce((s, i) => s + i.totalSet, 0);
 
   return (
     <div style={{ padding: "24px", maxWidth: "1200px", animation: "fadeIn 0.3s ease-out" }}>
       {/* Toast */}
       {toast && (
-        <div style={{ position: "fixed", top: "20px", right: "20px", background: "#dcfce7", border: "1.5px solid #86efac", borderRadius: "12px", padding: "12px 18px", display: "flex", alignItems: "center", gap: "8px", boxShadow: "0 8px 24px rgba(0,0,0,0.12)", zIndex: 1000, animation: "fadeIn 0.3s ease-out" }}>
-          <CheckCircle size={18} color="#16a34a" />
-          <span style={{ color: "#15803d", fontWeight: 600, fontSize: "13px" }}>{toast}</span>
+        <div role={toast.type === "error" ? "alert" : "status"} style={{ position: "fixed", top: "20px", right: "20px", background: toast.type === "success" ? "#dcfce7" : "#fef2f2", border: `1.5px solid ${toast.type === "success" ? "#86efac" : "#fecaca"}`, borderRadius: "12px", padding: "12px 18px", display: "flex", alignItems: "center", gap: "8px", boxShadow: "0 8px 24px rgba(0,0,0,0.12)", zIndex: 1000, animation: "fadeIn 0.3s ease-out" }}>
+          {toast.type === "success" ? <CheckCircle size={18} color="#16a34a" /> : <AlertCircle size={18} color="#dc2626" />}
+          <span style={{ color: toast.type === "success" ? "#15803d" : "#b91c1c", fontWeight: 600, fontSize: "13px" }}>{toast.message}</span>
         </div>
       )}
 
@@ -459,7 +459,7 @@ export default function ItemsPage() {
         <div>
           <h1 style={{ fontSize: "22px", fontWeight: 800, color: "#0f172a" }}>Data Item</h1>
           <p style={{ color: "#94a3b8", fontSize: "13px", marginTop: "2px" }}>
-            Simpan data part dan total pcs. Jumlah box serta jadwal kirim diatur saat cetak barcode.
+            Simpan data part dan total set. Jumlah box serta jadwal kirim diatur saat cetak barcode.
           </p>
         </div>
         <div style={{ display: "flex", gap: 9, flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -476,7 +476,7 @@ export default function ItemsPage() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "12px", marginBottom: "20px" }}>
         {[
           { label: "Total Item", value: String(items.length), color: "#0E3B8F" },
-          { label: "Total Qty", value: String(totalQty) + " pcs", color: "#a855f7" },
+          { label: "Total Set", value: String(totalSet) + " set", color: "#a855f7" },
         ].map((s, i) => (
           <div key={i} style={{ background: "white", borderRadius: "12px", padding: "14px 16px", boxShadow: "0 1px 4px rgba(0,0,0,0.07)" }}>
             <div style={{ fontSize: "22px", fontWeight: 800, color: s.color }}>{s.value}</div>
@@ -508,7 +508,7 @@ export default function ItemsPage() {
                   { key: "partNo",    label: "Part No" },
                   { key: "partName",  label: "Nama Part" },
                   { key: "plan",      label: "Plan" },
-                  { key: "totalQty", label: "Total Qty" },
+                  { key: "totalSet", label: "Total Set" },
                   { key: "lot",       label: "Lot No." },
                 ].map(col => (
                   <th
@@ -563,7 +563,7 @@ export default function ItemsPage() {
 
                   {/* Total quantity */}
                   <td style={{ padding: "12px 14px", fontSize: "13px", color: "#1e293b", fontWeight: 600 }}>
-                    {item.totalQty} pcs
+                    {item.totalSet} set
                   </td>
 
                   {/* Lot */}
@@ -603,7 +603,7 @@ export default function ItemsPage() {
         {/* Table footer */}
         <div style={{ padding: "12px 20px", borderTop: "1px solid #f1f5f9", display: "flex", justifyContent: "space-between", alignItems: "center", background: "#fafbff" }}>
           <span style={{ fontSize: "12px", color: "#94a3b8" }}>
-            Menampilkan {filtered.length} item · Total {totalQty} pcs
+            Menampilkan {filtered.length} item · Total {totalSet} set
           </span>
           <button
             onClick={() => { setEditItem(null); setModalOpen(true); }}

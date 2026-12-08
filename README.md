@@ -34,7 +34,7 @@ Buka http://localhost:3000
 
 ## Database Supabase
 
-Jalankan file SQL di `supabase/migrations/202611290001_initial_schema.sql` melalui Supabase SQL Editor. Buat akun admin melalui Authentication, lalu beri akun itu role `admin` pada `app_metadata` agar kebijakan RLS mengizinkan akses admin.
+Jalankan semua file SQL di `supabase/migrations` melalui Supabase SQL Editor secara berurutan berdasarkan nama file. Migrasi terbaru mengganti kolom jumlah menjadi `total_set` dan `set_count` tanpa mengubah nilai yang sudah tersimpan. Migrasi tersebut juga mengizinkan penghapusan item beserta barcode yang belum tercatat keluar; item dengan riwayat barang keluar tetap dilindungi. Buat akun admin melalui Authentication, lalu beri akun itu role `admin` pada `app_metadata` agar kebijakan RLS mengizinkan akses admin.
 
 Atur `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` di `.env.local` untuk lokal dan pada Environment Variables Vercel untuk deployment. Jangan gunakan atau mempublikasikan `service_role` key.
 

@@ -7,7 +7,7 @@ import { getItemsSnapshot, getServerItemsSnapshot, subscribeItems } from "../../
 
 export default function DashboardPage() {
   const items = useSyncExternalStore(subscribeItems, getItemsSnapshot, getServerItemsSnapshot);
-  const totalQty = items.reduce((sum, item) => sum + item.totalQty, 0);
+  const totalSet = items.reduce((sum, item) => sum + item.totalSet, 0);
 
   return (
     <div style={{ padding: 24, maxWidth: 1100, animation: "fadeIn 0.3s ease-out" }}>
@@ -19,7 +19,7 @@ export default function DashboardPage() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginBottom: 20 }}>
         {[
           { label: "Part terdaftar", value: items.length.toLocaleString("id-ID"), icon: Package, color: "#0E3B8F", bg: "#eff6ff" },
-          { label: "Total qty terdaftar", value: `${totalQty.toLocaleString("id-ID")} pcs`, icon: FileSpreadsheet, color: "#16a34a", bg: "#f0fdf4" },
+          { label: "Total set terdaftar", value: `${totalSet.toLocaleString("id-ID")} set`, icon: FileSpreadsheet, color: "#16a34a", bg: "#f0fdf4" },
         ].map(({ label, value, icon: Icon, color, bg }) => (
           <div key={label} style={{ background: "white", borderRadius: 14, padding: 20, boxShadow: "0 1px 4px rgba(0,0,0,0.07)", display: "flex", alignItems: "center", gap: 14 }}>
             <div style={{ width: 46, height: 46, borderRadius: 12, background: bg, display: "grid", placeItems: "center", flexShrink: 0 }}><Icon size={22} color={color} /></div>
