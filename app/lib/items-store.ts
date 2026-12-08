@@ -4,6 +4,7 @@ export interface Item {
   id: string;
   barcodePrefix: string;
   partNo: string;
+  productBarcode: string;
   partName: string;
   plan: string;
   totalSet: number;
@@ -17,6 +18,7 @@ type ItemRow = {
   id: string;
   barcode_prefix: string;
   part_no: string;
+  product_barcode?: string;
   part_name: string;
   plan: string;
   total_set?: number;
@@ -37,6 +39,7 @@ function fromRow(row: ItemRow): Item {
     id: row.id,
     barcodePrefix: row.barcode_prefix,
     partNo: row.part_no,
+    productBarcode: row.product_barcode ?? "",
     partName: row.part_name,
     plan: row.plan,
     totalSet: row.total_set ?? row.total_qty ?? 0,
@@ -48,6 +51,7 @@ function fromRow(row: ItemRow): Item {
 function toRow(item: ItemInput) {
   return {
     part_no: item.partNo.trim(),
+    product_barcode: item.productBarcode.trim(),
     part_name: item.partName.trim(),
     plan: item.plan.trim(),
     total_set: item.totalSet,
@@ -61,8 +65,26 @@ function toLegacyRow(item: ItemInput) {
   return { ...rest, total_qty: total_set };
 }
 
+function toLegacyRowWithoutProductBarcode(item: ItemInput) {
+  const { total_set, product_barcode: _productBarcode, ...rest } = toRow(item);
+  void _productBarcode;
+  return { ...rest, total_qty: total_set };
+}
+
+function toRowWithoutProductBarcode(item: ItemInput) {
+  const { product_barcode: _productBarcode, ...row } = toRow(item);
+  void _productBarcode;
+  return row;
+}
+
+function isMissingProductBarcodeColumn(error: { code?: string; message?: string }) {
+  return error.message?.toLowerCase().includes("product_barcode") ?? false;
+}
+
 function isMissingSetColumn(error: { code?: string; message?: string }) {
-  return error.code === "42703" || error.code === "PGRST204" || error.message?.toLowerCase().includes("total_set");
+  const message = error.message?.toLowerCase() ?? "";
+  return message.includes("total_set")
+    || ((error.code === "42703" || error.code === "PGRST204") && !message.includes("product_barcode"));
 }
 
 function notify() {
@@ -79,10 +101,18 @@ export async function refreshItems() {
     try {
       const initial = await createClient()
         .from("items")
-        .select("id, barcode_prefix, part_no, part_name, plan, total_set, lot_no, slip_no")
+        .select("id, barcode_prefix, part_no, product_barcode, part_name, plan, total_set, lot_no, slip_no")
         .order("created_at", { ascending: false });
       let data = initial.data as unknown as ItemRow[] | null;
       let error = initial.error;
+      if (error && isMissingProductBarcodeColumn(error)) {
+        const withoutProductBarcode = await createClient()
+          .from("items")
+          .select("id, barcode_prefix, part_no, part_name, plan, total_set, lot_no, slip_no")
+          .order("created_at", { ascending: false });
+        data = withoutProductBarcode.data as unknown as ItemRow[] | null;
+        error = withoutProductBarcode.error;
+      }
       if (error && isMissingSetColumn(error)) {
         const legacy = await createClient()
           .from("items")
@@ -122,8 +152,16 @@ export function getServerItemsSnapshot() {
 export async function createItem(item: ItemInput) {
   try {
     let { error } = await createClient().from("items").insert(toRow(item));
+    const productBarcodeColumnMissing = Boolean(error && isMissingProductBarcodeColumn(error));
+    if (error && productBarcodeColumnMissing && !item.productBarcode.trim()) {
+      ({ error } = await createClient().from("items").insert(toRowWithoutProductBarcode(item)));
+    }
     if (error && isMissingSetColumn(error)) {
-      ({ error } = await createClient().from("items").insert(toLegacyRow(item)));
+      const legacyRow = productBarcodeColumnMissing ? toLegacyRowWithoutProductBarcode(item) : toLegacyRow(item);
+      ({ error } = await createClient().from("items").insert(legacyRow));
+    }
+    if (error && isMissingProductBarcodeColumn(error) && item.productBarcode.trim()) {
+      return { ok: false as const, error: "Jalankan migrasi barcode produk di Supabase sebelum menyimpan barcode item." };
     }
     if (error) throw error;
     loaded = false;
@@ -137,8 +175,18 @@ export async function createItem(item: ItemInput) {
 export async function createItems(items: ItemInput[]) {
   try {
     let { error } = await createClient().from("items").insert(items.map(toRow));
+    const productBarcodeColumnMissing = Boolean(error && isMissingProductBarcodeColumn(error));
+    if (error && productBarcodeColumnMissing && items.every((item) => !item.productBarcode.trim())) {
+      ({ error } = await createClient().from("items").insert(items.map(toRowWithoutProductBarcode)));
+    }
     if (error && isMissingSetColumn(error)) {
-      ({ error } = await createClient().from("items").insert(items.map(toLegacyRow)));
+      const legacyRows = productBarcodeColumnMissing
+        ? items.map(toLegacyRowWithoutProductBarcode)
+        : items.map(toLegacyRow);
+      ({ error } = await createClient().from("items").insert(legacyRows));
+    }
+    if (error && isMissingProductBarcodeColumn(error)) {
+      return { ok: false as const, error: "Jalankan migrasi barcode produk di Supabase sebelum mengimpor barcode item." };
     }
     if (error) throw error;
     loaded = false;
@@ -152,8 +200,16 @@ export async function createItems(items: ItemInput[]) {
 export async function updateItem(id: string, item: ItemInput) {
   try {
     let { error } = await createClient().from("items").update(toRow(item)).eq("id", id);
+    const productBarcodeColumnMissing = Boolean(error && isMissingProductBarcodeColumn(error));
+    if (error && productBarcodeColumnMissing && !item.productBarcode.trim()) {
+      ({ error } = await createClient().from("items").update(toRowWithoutProductBarcode(item)).eq("id", id));
+    }
     if (error && isMissingSetColumn(error)) {
-      ({ error } = await createClient().from("items").update(toLegacyRow(item)).eq("id", id));
+      const legacyRow = productBarcodeColumnMissing ? toLegacyRowWithoutProductBarcode(item) : toLegacyRow(item);
+      ({ error } = await createClient().from("items").update(legacyRow).eq("id", id));
+    }
+    if (error && isMissingProductBarcodeColumn(error) && item.productBarcode.trim()) {
+      return { ok: false as const, error: "Jalankan migrasi barcode produk di Supabase sebelum menyimpan barcode item." };
     }
     if (error) throw error;
     loaded = false;

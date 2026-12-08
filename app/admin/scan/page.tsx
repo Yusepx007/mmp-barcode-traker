@@ -50,11 +50,13 @@ export default function ScanPage() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [scanPaused, setScanPaused] = useState(false);
   const [cameraError, setCameraError] = useState("");
+  const [scanHint, setScanHint] = useState("");
   const [scanHistory, setScanHistory] = useState<ScannedProduct[]>([]);
   const [scanCounts, setScanCounts] = useState({ total: 0, matching: 0, mismatch: 0 });
   const videoRef = useRef<HTMLVideoElement>(null);
   const cameraControlsRef = useRef<{ stop: () => void } | null>(null);
   const cameraLockRef = useRef(false);
+  const ignoredQuantityCodeRef = useRef("");
   const scanHistoryRef = useRef<ScannedProduct[]>([]);
   const scannedProduct = scanHistory[0] ?? null;
 
@@ -118,7 +120,8 @@ export default function ScanPage() {
       }
 
       // Also recognize ordinary product barcodes whose value is the Part No.
-      const item = items.find((candidate) => candidate.partNo.replace(/\s/g, "").toUpperCase() === code);
+      const item = items.find((candidate) => candidate.productBarcode?.replace(/\s/g, "").toUpperCase() === code)
+        ?? items.find((candidate) => candidate.partNo.replace(/\s/g, "").toUpperCase() === code);
       if (!item) {
         setUnregisteredCode(code);
         return;
@@ -128,7 +131,6 @@ export default function ScanPage() {
         partNo: item.partNo,
         partName: item.partName,
         plan: item.plan,
-        setCount: item.totalSet,
         slipNo: item.slipNo,
         destination: "",
       });
@@ -144,7 +146,9 @@ export default function ScanPage() {
     cameraControlsRef.current?.stop();
     cameraControlsRef.current = null;
     cameraLockRef.current = false;
+    ignoredQuantityCodeRef.current = "";
     setScanPaused(false);
+    setScanHint("");
     setCameraOpen(false);
   }, []);
 
@@ -176,8 +180,20 @@ export default function ScanPage() {
         videoRef.current!,
         (result) => {
           if (!result || cameraLockRef.current) return;
+          const value = barcodeValue(result.getText());
+          const isRegisteredProductCode = items.some((item) => item.productBarcode.replace(/\s/g, "").toUpperCase() === value
+            || item.partNo.replace(/\s/g, "").toUpperCase() === value);
+          if (/^\d{1,3}$/.test(value) && !isRegisteredProductCode) {
+            if (ignoredQuantityCodeRef.current !== value) {
+              ignoredQuantityCodeRef.current = value;
+              setScanHint("Kode angka pendek yang belum terdaftar dilewati. Arahkan kamera ke barcode yang sejajar dengan nomor part.");
+            }
+            return;
+          }
+          ignoredQuantityCodeRef.current = "";
           cameraLockRef.current = true;
-          const value = result.getText();          setScanPaused(true);
+          setScanHint("");
+          setScanPaused(true);
           void handleScannedCode(value);
         },
       );
@@ -215,7 +231,7 @@ export default function ScanPage() {
           <select
             id="expected-part"
             value={expectedItemId}
-            onChange={(event) => { setExpectedItemId(event.target.value); scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); }}
+            onChange={(event) => { setExpectedItemId(event.target.value); scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); setScanHint(""); }}
             style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
             disabled={cameraOpen}
           >
@@ -228,7 +244,7 @@ export default function ScanPage() {
             id="expected-destination"
             list="scan-destination-options"
             value={expectedDestination}
-            onChange={(event) => { setExpectedDestination(event.target.value); scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); }}
+            onChange={(event) => { setExpectedDestination(event.target.value); scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); setScanHint(""); }}
             placeholder="Pilih atau ketik tujuan, contoh: PLANT 2"
             disabled={cameraOpen}
             style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
@@ -241,7 +257,7 @@ export default function ScanPage() {
                 <Camera size={17} /> Buka Kamera untuk Scan
               </button>
             ) : (
-              <button type="button" onClick={() => { if (scanPaused) { cameraLockRef.current = false; setScanPaused(false); setScanError(""); setUnregisteredCode(null); } else stopCamera(); }} style={{ flex: 1, display: "flex", justifyContent: "center", alignItems: "center", gap: 8, minHeight: 42, border: "1px solid #fecaca", borderRadius: 9, background: "#fef2f2", color: "#b91c1c", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+              <button type="button" onClick={() => { if (scanPaused) { cameraLockRef.current = false; setScanPaused(false); setScanError(""); setUnregisteredCode(null); setScanHint(""); } else stopCamera(); }} style={{ flex: 1, display: "flex", justifyContent: "center", alignItems: "center", gap: 8, minHeight: 42, border: "1px solid #fecaca", borderRadius: 9, background: "#fef2f2", color: "#b91c1c", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
                 {scanPaused ? <><Camera size={17} /> Scan Berikutnya</> : <><CameraOff size={17} /> Jeda Scan</>}
               </button>
             )}
@@ -252,6 +268,7 @@ export default function ScanPage() {
             <div style={{ position: "absolute", inset: "20% 12%", border: "2px solid #22c55e", borderRadius: 12, pointerEvents: "none", boxShadow: "0 0 0 999px rgba(15,23,42,.18)" }} />
           </div>
 
+          {scanHint && <div role="status" style={{ color: "#854d0e", background: "#fefce8", border: "1px solid #fde68a", borderRadius: 9, padding: 11, marginTop: 10, fontSize: 12 }}>{scanHint}</div>}
           {cameraError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 10, fontSize: 12 }}>{cameraError}</div>}
           {scanError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 12, fontSize: 12 }}>{scanError}</div>}
         </section>
@@ -260,8 +277,8 @@ export default function ScanPage() {
           {unregisteredCode ? (
             <div role="alert" style={{ minHeight: 210, display: "grid", placeContent: "center", gap: 10, textAlign: "center", color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: 20 }}>
               <XCircle size={38} style={{ margin: "0 auto" }} />
-              <strong style={{ fontSize: 20 }}>PART TIDAK COCOK</strong>
-              <span>Barcode belum terdaftar pada data item.</span>
+              <strong style={{ fontSize: 20 }}>BARCODE BELUM TERDAFTAR</strong>
+              <span>Masukkan kode ini ke kolom Barcode Produk pada Data Item yang benar, lalu coba scan lagi.</span>
               <code style={{ color: "#7f1d1d", overflowWrap: "anywhere" }}>Kode terbaca: {unregisteredCode}</code>
             </div>
           ) : scanError ? (

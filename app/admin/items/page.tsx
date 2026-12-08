@@ -20,7 +20,7 @@ import {
   Upload,
 } from "lucide-react";
 
-const EXCEL_HEADERS = ["Part No", "Nama Part", "Plan", "Total Set", "No. Slip"];
+const EXCEL_HEADERS = ["Part No", "Nama Part", "Barcode Produk", "Plan", "Total Set", "No. Slip"];
 
 type ImportProblem = { row: number; message: string };
 
@@ -32,6 +32,7 @@ function prepareImportedItems(rows: unknown[][], existing: Item[]) {
   const columns = {
     partNo: ["partno", "partnumber", "partnum", "itemno", "itemnumber", "kodepart", "nomorpart"],
     partName: ["namapart", "partname", "partdescription", "partdesc", "itemdescription", "description"],
+    productBarcode: ["barcodeproduk", "barcodepart", "productbarcode", "itembarcode", "scanbarcode", "kodebarcode"],
     plan: ["plan", "plancode"],
     set: ["totalset", "totalsets", "set", "totalqtyset", "quantityset", "totalqtypcs", "totalqty", "totalquantity", "quantitypcs", "shipmentqty", "shippedqty", "shippingqty", "qtyshipped", "deliveryqty", "deliveryquantity", "totalshipmentqty", "qtypcs", "quantity", "qty", "pcs"],
     lot: ["lot", "lotno", "lotnumber", "kdlotnumber"],
@@ -50,7 +51,7 @@ function prepareImportedItems(rows: unknown[][], existing: Item[]) {
   const findColumn = (names: string[]) => header.findIndex((value) => names.includes(value));
   const indices = {
     partNo: findColumn(columns.partNo), partName: findColumn(columns.partName),
-    plan: findColumn(columns.plan), set: findColumn(columns.set),
+    productBarcode: findColumn(columns.productBarcode), plan: findColumn(columns.plan), set: findColumn(columns.set),
     lot: findColumn(columns.lot), slip: findColumn(columns.slip),
   };
   if (indices.partNo < 0 || indices.partName < 0 || indices.set < 0) {
@@ -58,6 +59,7 @@ function prepareImportedItems(rows: unknown[][], existing: Item[]) {
   }
 
   const seen = new Set(existing.map((item) => item.partNo.replace(/\s/g, "").toUpperCase()));
+  const seenProductBarcodes = new Set(existing.map((item) => item.productBarcode?.replace(/\s/g, "").toUpperCase()).filter(Boolean));
   const imported: ItemInput[] = [];
   const problems: ImportProblem[] = [];
   let duplicateCount = 0;
@@ -75,14 +77,22 @@ function prepareImportedItems(rows: unknown[][], existing: Item[]) {
       return;
     }
     const normalizedPartNo = partNo.replace(/\s/g, "").toUpperCase();
+    const productBarcode = String(row[indices.productBarcode] ?? "").trim();
+    const normalizedProductBarcode = productBarcode.replace(/\s/g, "").toUpperCase();
     if (seen.has(normalizedPartNo)) {
       duplicateCount++;
       return;
     }
+    if (normalizedProductBarcode && seenProductBarcodes.has(normalizedProductBarcode)) {
+      problems.push({ row: rowNumber, message: "Barcode Produk sudah terdaftar pada item lain." });
+      return;
+    }
     seen.add(normalizedPartNo);
+    if (normalizedProductBarcode) seenProductBarcodes.add(normalizedProductBarcode);
     imported.push({
       partNo,
       partName,
+      productBarcode,
       plan: String(row[indices.plan] ?? "").trim(),
       totalSet,
       lot: String(row[indices.lot] ?? "").trim(),
@@ -115,25 +125,26 @@ function ItemImportModal({
     const blankRows = Array.from({ length: 20 }, () => EXCEL_HEADERS.map(() => ""));
     const sheet = XLSX.utils.aoa_to_sheet([
       ["TEMPLATE DATA ITEM MMP"],
-      ["Isi satu part per baris. Kolom wajib: Part No, Nama Part, dan Total Set. Plan dan No. Slip opsional. Baris contoh akan dilewati saat impor."],
+      ["Isi satu part per baris. Barcode Produk opsional; isi kode di bawah nomor part, bukan barcode jumlah. Atur kolom Barcode Produk ke format Text agar nol awal aman. Baris contoh akan dilewati saat impor."],
       [],
       EXCEL_HEADERS,
-      ["CONTOH — HAPUS BARIS INI SEBELUM IMPOR", "PATCH R FR DOOR HINGE UP", "HPM 024WE", 60, "264210009467"],
+      ["CONTOH — HAPUS BARIS INI SEBELUM IMPOR", "PATCH R FR DOOR HINGE UP", "", "HPM 024WE", 60, "264210009467"],
       ...blankRows,
     ]);
     sheet["!merges"] = [
-      XLSX.utils.decode_range("A1:E1"),
-      XLSX.utils.decode_range("A2:E2"),
+      XLSX.utils.decode_range("A1:F1"),
+      XLSX.utils.decode_range("A2:F2"),
     ];
     sheet["!cols"] = [
       { wch: 24 },
       { wch: 34 },
+      { wch: 25 },
       { wch: 18 },
       { wch: 14 },
       { wch: 20 },
     ];
-    sheet["!rows"] = [{ hpt: 26 }, { hpt: 30 }, { hpt: 10 }, { hpt: 22 }];
-    sheet["!autofilter"] = { ref: "A4:E25" };
+    sheet["!rows"] = [{ hpt: 26 }, { hpt: 42 }, { hpt: 10 }, { hpt: 22 }];
+    sheet["!autofilter"] = { ref: "A4:F25" };
     XLSX.utils.book_append_sheet(workbook, sheet, "Data Item");
     XLSX.writeFile(workbook, "template-data-item-mmp.xlsx");
   };
@@ -197,11 +208,11 @@ function ItemImportModal({
           {fileName && <span style={{ color: "#64748b", fontSize: 12 }}>{fileName}</span>}
         </div>
         <div style={{ color: "#64748b", background: "#f8fafc", borderRadius: 9, padding: 12, fontSize: 12, lineHeight: 1.6, marginBottom: 14 }}>
-          Kolom wajib: <b>Part No</b>, <b>Nama Part</b>, dan <b>Total Set</b>. Plan dan No. Slip boleh kosong. Part No duplikat akan dilewati.
+          Kolom wajib: <b>Part No</b>, <b>Nama Part</b>, dan <b>Total Set</b>. Barcode Produk, Plan, dan No. Slip opsional. Isi barcode yang ada di bawah nomor part, bukan barcode jumlah pada label.
         </div>
         {(prepared.length > 0 || duplicateCount > 0 || problems.length > 0) && <div style={{ marginBottom: 14 }}>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, color: "#334155", fontSize: 13, marginBottom: 8 }}><span><b>{prepared.length}</b> siap diimpor</span><span><b>{duplicateCount}</b> duplikat dilewati</span><span><b>{problems.length}</b> baris perlu diperbaiki</span></div>
-          {prepared.length > 0 && <div style={{ maxHeight: 180, overflow: "auto", border: "1px solid #e2e8f0", borderRadius: 8 }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}><thead style={{ position: "sticky", top: 0, background: "#f8fafc" }}><tr>{["Part No", "Nama Part", "Plan", "Set"].map((header) => <th key={header} style={{ textAlign: "left", padding: 8, color: "#64748b" }}>{header}</th>)}</tr></thead><tbody>{prepared.slice(0, 8).map((item, index) => <tr key={`${item.partNo}-${index}`} style={{ borderTop: "1px solid #f1f5f9" }}><td style={{ padding: 8 }}>{item.partNo}</td><td style={{ padding: 8 }}>{item.partName}</td><td style={{ padding: 8 }}>{item.plan || "—"}</td><td style={{ padding: 8 }}>{item.totalSet}</td></tr>)}</tbody></table>{prepared.length > 8 && <div style={{ padding: 8, color: "#94a3b8", fontSize: 11 }}>dan {prepared.length - 8} item lainnya</div>}</div>}
+          {prepared.length > 0 && <div style={{ maxHeight: 180, overflow: "auto", border: "1px solid #e2e8f0", borderRadius: 8 }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}><thead style={{ position: "sticky", top: 0, background: "#f8fafc" }}><tr>{["Part No", "Nama Part", "Barcode Produk", "Plan", "Set"].map((header) => <th key={header} style={{ textAlign: "left", padding: 8, color: "#64748b" }}>{header}</th>)}</tr></thead><tbody>{prepared.slice(0, 8).map((item, index) => <tr key={`${item.partNo}-${index}`} style={{ borderTop: "1px solid #f1f5f9" }}><td style={{ padding: 8 }}>{item.partNo}</td><td style={{ padding: 8 }}>{item.partName}</td><td style={{ padding: 8, fontFamily: "monospace" }}>{item.productBarcode || "—"}</td><td style={{ padding: 8 }}>{item.plan || "—"}</td><td style={{ padding: 8 }}>{item.totalSet}</td></tr>)}</tbody></table>{prepared.length > 8 && <div style={{ padding: 8, color: "#94a3b8", fontSize: 11 }}>dan {prepared.length - 8} item lainnya</div>}</div>}
           {problems.length > 0 && <div style={{ color: "#b91c1c", fontSize: 11, marginTop: 8 }}>{problems.slice(0, 5).map((problem) => <div key={problem.row}>Baris {problem.row}: {problem.message}</div>)}{problems.length > 5 && <div>dan {problems.length - 5} baris lainnya bermasalah</div>}</div>}
         </div>}
         {error && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: 10, fontSize: 12, marginBottom: 12 }}>{error}</div>}
@@ -216,7 +227,7 @@ function ItemImportModal({
 
 const EMPTY_FORM: ItemInput = {
   partNo: "", partName: "", plan: "",
-  totalSet: 30, lot: "", slipNo: "",
+  productBarcode: "", totalSet: 30, lot: "", slipNo: "",
 };
 
 /* ------------------------------------------------------------------ */
@@ -299,6 +310,12 @@ function ItemModal({
                 <Package size={14} style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
                 <input type="text" required value={form.partName} onChange={e => setForm({ ...form, partName: e.target.value })} placeholder="cth: PATCH R FR DOOR HINGE UP" style={{ paddingLeft: "32px" }} />
               </div>
+            </div>
+
+            <div style={{ gridColumn: "1 / -1" }}>
+              <label>Barcode Produk</label>
+              <input type="text" value={form.productBarcode ?? ""} onChange={e => setForm({ ...form, productBarcode: e.target.value })} onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }} placeholder="Scan atau isi kode di bawah nomor part" />
+              <p style={{ color: "#64748b", fontSize: 11, lineHeight: 1.5, margin: "5px 0 0" }}>Pakai scanner fisik saat kolom ini aktif, atau masukkan hasil scan barcode part. Jangan masukkan barcode kecil di bawah angka jumlah. Jika memakai Excel, ubah kolom ini ke format Text agar nol di awal tidak hilang.</p>
             </div>
 
             {/* Total quantity */}
@@ -392,6 +409,7 @@ export default function ItemsPage() {
   const filtered = items
     .filter(item =>
       item.partNo.toLowerCase().includes(search.toLowerCase()) ||
+      item.productBarcode.toLowerCase().includes(search.toLowerCase()) ||
       item.partName.toLowerCase().includes(search.toLowerCase())
     )
     .sort((a, b) => {
@@ -414,6 +432,9 @@ export default function ItemsPage() {
     const normalizedPartNo = data.partNo.replace(/\s/g, "").toUpperCase();
     const duplicate = items.some((item) => item.id !== editItem?.id && item.partNo.replace(/\s/g, "").toUpperCase() === normalizedPartNo);
     if (duplicate) return { ok: false, error: "Part No sudah terdaftar. Gunakan Part No yang berbeda agar barcode tidak tertukar." };
+    const normalizedBarcode = data.productBarcode.replace(/\s/g, "").toUpperCase();
+    const duplicateBarcode = normalizedBarcode && items.some((item) => item.id !== editItem?.id && item.productBarcode?.replace(/\s/g, "").toUpperCase() === normalizedBarcode);
+    if (duplicateBarcode) return { ok: false, error: "Barcode Produk sudah terdaftar pada item lain." };
     const result = editItem ? await updateItem(editItem.id, data) : await createItem(data);
     if (!result.ok) return { ok: false, error: result.error };
     if (editItem) {
@@ -568,6 +589,9 @@ export default function ItemsPage() {
                     <span style={{ fontWeight: 800, fontSize: "13px", color: "#0E3B8F", fontFamily: "monospace" }}>
                       {item.partNo}
                     </span>
+                    <div title={item.productBarcode || "Barcode produk belum didaftarkan"} style={{ marginTop: 4, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 10, color: item.productBarcode ? "#64748b" : "#b45309", fontFamily: item.productBarcode ? "monospace" : "inherit" }}>
+                      {item.productBarcode ? `Barcode: ${item.productBarcode}` : "Barcode produk belum didaftarkan"}
+                    </div>
                   </td>
 
                   {/* Part Name */}
