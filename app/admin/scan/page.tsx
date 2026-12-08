@@ -280,7 +280,7 @@ export default function ScanPage() {
                 {scannedProduct.matches === true ? <CheckCircle size={22} /> : scannedProduct.matches === false ? <XCircle size={22} /> : <Package size={22} />}
                 <div>
                   <div style={{ fontWeight: 800, fontSize: 16 }}>{scannedProduct.matches === true ? "BARANG SESUAI" : scannedProduct.matches === false ? "PART TIDAK COCOK" : "BARCODE TERDETEKSI"}</div>
-                  {scannedProduct.matches === false && <div style={{ fontSize: 12, marginTop: 3 }}>Seharusnya {scannedProduct.expectedPartNo} · {scannedProduct.expectedDestination}, terbaca {scannedProduct.partNo} · {scannedProduct.destination || "tujuan tidak tercantum"}.</div>}
+                  {scannedProduct.matches === false && <div style={{ fontSize: 12, marginTop: 3 }}>Seharusnya {scannedProduct.expectedPartNo}, terbaca {scannedProduct.partNo}.</div>}
                   {scannedProduct.matches === null && <div style={{ fontSize: 12, marginTop: 3 }}>Part pembanding belum dipilih sebelum scan.</div>}
                 </div>
               </div>
@@ -291,8 +291,7 @@ export default function ScanPage() {
                   ["Plan", scannedProduct.plan || "—"],
                   ["Jumlah set pada label", scannedProduct.setCount == null ? "—" : `${scannedProduct.setCount} set`],
                   ["Box", scannedProduct.boxNumber ? `${scannedProduct.boxNumber} / ${scannedProduct.totalBox}` : "Label part"],
-                  ["No. Slip", scannedProduct.slipNo || "—"],
-                  ["Tujuan barcode", scannedProduct.destination || "Tidak ada di barcode"],
+                  ["Tujuan dipilih", scannedProduct.expectedDestination || "—"],
                   ["Barcode", scannedProduct.code],
                 ].map(([label, value]) => <div key={label} style={{ background: "#f8fafc", borderRadius: 8, padding: 10, minWidth: 0 }}><div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 4 }}>{label}</div><div style={{ color: "#334155", fontSize: 12, fontWeight: 700, overflowWrap: "anywhere" }}>{value}</div></div>)}
               </div>
