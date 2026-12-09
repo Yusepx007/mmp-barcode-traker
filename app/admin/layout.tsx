@@ -23,7 +23,8 @@ const navItems = [
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [desktopSidebarVisible, setDesktopSidebarVisible] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authEmail, setAuthEmail] = useState("");
 
@@ -105,7 +106,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <Link
               key={item.href}
               href={item.href}
-              onClick={() => setSidebarOpen(false)}
+              onClick={() => setMobileSidebarOpen(false)}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -174,13 +175,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
       {/* Desktop sidebar */}
-      <div style={{ display: "none", height: "100%" }} className="sidebar-desktop">
+      <div
+        style={{
+          display: "none",
+          height: "100%",
+          width: desktopSidebarVisible ? 220 : 0,
+          overflow: "hidden",
+          flexShrink: 0,
+          transition: "width 0.2s ease",
+        }}
+        className="sidebar-desktop"
+      >
         {renderSidebar()}
       </div>
 
       {/* Mobile sidebar overlay */}
-      {sidebarOpen && (
+      {mobileSidebarOpen && (
         <div
+          className="sidebar-mobile-overlay"
           style={{
             position: "fixed",
             inset: 0,
@@ -194,7 +206,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               inset: 0,
               background: "rgba(0,0,0,0.5)",
             }}
-            onClick={() => setSidebarOpen(false)}
+            onClick={() => setMobileSidebarOpen(false)}
           />
           <div style={{ position: "relative", zIndex: 1, height: "100%" }}>
             {renderSidebar()}
@@ -218,7 +230,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           }}
         >
           <button
-            onClick={() => setSidebarOpen(true)}
+            aria-label="Buka atau tutup menu"
+            onClick={() => {
+              if (window.matchMedia("(min-width: 768px)").matches) {
+                setDesktopSidebarVisible((visible) => !visible);
+              } else {
+                setMobileSidebarOpen((open) => !open);
+              }
+            }}
             style={{
               background: "none",
               border: "none",
@@ -272,6 +291,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         @media (min-width: 768px) {
           .sidebar-desktop {
             display: flex !important;
+          }
+          .sidebar-mobile-overlay {
+            display: none !important;
           }
         }
       `}</style>

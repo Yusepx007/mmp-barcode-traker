@@ -175,6 +175,6 @@ $$;
 revoke all on function public.admin_verification_report(timestamptz, timestamptz) from public, anon;
 grant execute on function public.admin_verification_report(timestamptz, timestamptz) to authenticated;
 revoke all on function public.admin_verification_report_details(timestamptz, timestamptz, date, uuid, text, text, smallint, integer, integer) from public, anon;
-grant execute on function public.admin_verification_report_details(timestamptz, timestamptz, date, uuid, text, smallint, integer, integer) to authenticated;
+grant execute on function public.admin_verification_report_details(timestamptz, timestamptz, date, uuid, text, text, smallint, integer, integer) to authenticated;
 
 commit;
