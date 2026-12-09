@@ -17,6 +17,8 @@ type ScannedProduct = {
   destination: string;
   expectedDestination: string;
   expectedPartNo: string;
+  operatorName: string;
+  shiftNo: number;
   matches: boolean | null;
   scannedAt: string;
 };
@@ -60,12 +62,14 @@ export default function ScanPage() {
   const items = useSyncExternalStore(subscribeItems, getItemsSnapshot, getServerItemsSnapshot);
   const [expectedItemId, setExpectedItemId] = useState("");
   const [expectedDestination, setExpectedDestination] = useState("");
+  const [operatorName, setOperatorName] = useState("");
+  const [shiftNo, setShiftNo] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState("");
+  const [historySaveError, setHistorySaveError] = useState("");
   const [unregisteredCode, setUnregisteredCode] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState("");
-  const [scanHint, setScanHint] = useState("");
   const [scanHistory, setScanHistory] = useState<ScannedProduct[]>([]);
   const [scanCounts, setScanCounts] = useState({ total: 0, matching: 0, mismatch: 0 });
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -74,7 +78,6 @@ export default function ScanPage() {
   const lockedCodeRef = useRef("");
   const processingScanRef = useRef(false);
   const releaseScanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const ignoredQuantityCodeRef = useRef("");
   const scanHistoryRef = useRef<ScannedProduct[]>([]);
   const scannedProduct = scanHistory[0] ?? null;
   const scannedDifference = scannedProduct?.matches === false
@@ -94,14 +97,15 @@ export default function ScanPage() {
     window.setTimeout(playBeep, 360);
   }, []);
 
-  const registerScan = useCallback((product: Omit<ScannedProduct, "expectedPartNo" | "expectedDestination" | "matches" | "scannedAt">) => {
-    const expectedPartNo = items.find((item) => item.id === expectedItemId)?.partNo ?? "";
+  const registerScan = useCallback(async (product: Omit<ScannedProduct, "expectedPartNo" | "expectedDestination" | "operatorName" | "shiftNo" | "matches" | "scannedAt">) => {
+    const expectedItem = items.find((item) => item.id === expectedItemId);
+    const expectedPartNo = expectedItem?.partNo ?? "";
     const partMatches = expectedPartNo && normalizePartNo(expectedPartNo) === normalizePartNo(product.partNo);
     const destinationMatches = product.destination
       ? normalizePartNo(product.destination) === normalizePartNo(expectedDestination)
       : true;
     const matches = expectedPartNo && expectedDestination ? Boolean(partMatches && destinationMatches) : null;
-    const scan = { ...product, expectedPartNo, expectedDestination, matches, scannedAt: new Date().toISOString() };
+    const scan = { ...product, expectedPartNo, expectedDestination, operatorName: operatorName.trim(), shiftNo: Number(shiftNo), matches, scannedAt: new Date().toISOString() };
     const nextHistory = [scan, ...scanHistoryRef.current];
     scanHistoryRef.current = nextHistory;
     setScanHistory(nextHistory);
@@ -111,12 +115,31 @@ export default function ScanPage() {
       mismatch: counts.mismatch + (matches === false ? 1 : 0),
     }));
     if (matches === false) announceMismatch();
-  }, [announceMismatch, expectedDestination, expectedItemId, items]);
+    setHistorySaveError("");
+    const { error } = await createClient().from("verification_scans").insert({
+      expected_item_id: expectedItem?.id,
+      expected_part_no: expectedPartNo,
+      expected_part_name: expectedItem?.partName ?? "",
+      expected_destination: expectedDestination.trim(),
+      scanned_part_no: product.partNo,
+      scanned_part_name: product.partName,
+      scanned_destination: product.destination,
+      barcode_code: product.code,
+      scan_result: matches === true ? "match" : "mismatch",
+      operator_name: operatorName.trim(),
+      shift_no: Number(shiftNo),
+      set_count: product.setCount ?? null,
+      box_number: product.boxNumber ?? null,
+      total_box: product.totalBox ?? null,
+    });
+    if (error) setHistorySaveError(`Hasil scan belum masuk laporan. Pastikan migrasi laporan verifikasi di Supabase sudah dijalankan. ${error.message}`);
+  }, [announceMismatch, expectedDestination, expectedItemId, items, operatorName, shiftNo]);
 
   const handleScannedCode = useCallback(async (rawValue: string) => {
     if (!rawValue.trim() || scanning) return;
     setScanning(true);
     setScanError("");
+    setHistorySaveError("");
     setUnregisteredCode(null);
     const code = barcodeValue(rawValue);
 
@@ -140,7 +163,7 @@ export default function ScanPage() {
       if (barcodeError) throw barcodeError;
 
       if (barcode) {
-        registerScan({
+        await registerScan({
           code: barcode.code,
           partNo: barcode.part_no,
           partName: barcode.part_name,
@@ -160,13 +183,29 @@ export default function ScanPage() {
       if (!item) {
         setUnregisteredCode(code);
         announceMismatch();
+        const expectedItem = items.find((candidate) => candidate.id === expectedItemId);
+        const { error } = await createClient().from("verification_scans").insert({
+          expected_item_id: expectedItem?.id,
+          expected_part_no: expectedItem?.partNo ?? "",
+          expected_part_name: expectedItem?.partName ?? "",
+          expected_destination: expectedDestination.trim(),
+          scanned_part_no: "",
+          scanned_part_name: null,
+          scanned_destination: "",
+          barcode_code: code,
+          scan_result: "unregistered",
+          operator_name: operatorName.trim(),
+          shift_no: Number(shiftNo),
+        });
+        if (error) setHistorySaveError(`Hasil scan belum masuk laporan. Pastikan migrasi laporan verifikasi di Supabase sudah dijalankan. ${error.message}`);
         return;
       }
-      registerScan({
+      await registerScan({
         code,
         partNo: item.partNo,
         partName: item.partName,
         plan: item.plan,
+        setCount: item.totalSet,
         slipNo: item.slipNo,
         destination: "",
       });
@@ -176,7 +215,7 @@ export default function ScanPage() {
     } finally {
       setScanning(false);
     }
-  }, [announceMismatch, items, registerScan, scanning]);
+  }, [announceMismatch, expectedDestination, expectedItemId, items, operatorName, registerScan, scanning, shiftNo]);
 
   const stopCamera = useCallback(() => {
     cameraControlsRef.current?.stop();
@@ -186,8 +225,6 @@ export default function ScanPage() {
     cameraLockRef.current = false;
     lockedCodeRef.current = "";
     processingScanRef.current = false;
-    ignoredQuantityCodeRef.current = "";
-    setScanHint("");
     setCameraOpen(false);
   }, []);
 
@@ -198,14 +235,13 @@ export default function ScanPage() {
       setCameraError("Kamera perlu dibuka dari alamat HTTPS di browser HP.");
       return;
     }
-    if (!expectedItemId || !expectedDestination.trim()) {
-      setCameraError("Pilih part dan isi tujuan terlebih dahulu.");
+    if (!expectedItemId || !expectedDestination.trim() || !operatorName.trim() || !shiftNo) {
+      setCameraError("Isi nama petugas, pilih shift, part, dan tujuan terlebih dahulu.");
       return;
     }
     cameraLockRef.current = false;
     lockedCodeRef.current = "";
     processingScanRef.current = false;
-    setScanHint("");
     try {
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
       const reader = new BrowserMultiFormatReader();
@@ -236,19 +272,13 @@ export default function ScanPage() {
           const isRegisteredProductCode = items.some((item) => item.productBarcode.replace(/\s/g, "").toUpperCase() === value
             || item.partNo.replace(/\s/g, "").toUpperCase() === value);
           if (/^\d{1,3}$/.test(value) && !isRegisteredProductCode) {
-            if (ignoredQuantityCodeRef.current !== value) {
-              ignoredQuantityCodeRef.current = value;
-              setScanHint("Kode angka pendek yang belum terdaftar dilewati. Arahkan kamera ke barcode yang sejajar dengan nomor part.");
-            }
             return;
           }
-          ignoredQuantityCodeRef.current = "";
           if (processingScanRef.current) return;
           if (cameraLockRef.current && lockedCodeRef.current === value) return;
           cameraLockRef.current = true;
           lockedCodeRef.current = value;
           processingScanRef.current = true;
-          setScanHint("");
           void handleScannedCode(value).finally(() => { processingScanRef.current = false; });
         },
       );
@@ -283,13 +313,38 @@ export default function ScanPage() {
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(280px, 0.9fr) minmax(320px, 1.1fr)", gap: 16 }} className="admin-scan-layout">
         <section style={{ background: "white", borderRadius: 14, padding: 20, boxShadow: "0 1px 4px rgba(0,0,0,0.07)" }}>
+          <label htmlFor="operator-name" style={{ display: "block", color: "#334155", fontSize: 13, fontWeight: 700, marginBottom: 7 }}>Nama petugas</label>
+          <input
+            id="operator-name"
+            value={operatorName}
+            onChange={(event) => setOperatorName(event.target.value)}
+            placeholder="Masukkan nama yang menyiapkan barang"
+            autoComplete="name"
+            disabled={cameraOpen}
+            style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 16 }}
+          />
+
+          <label htmlFor="scan-shift" style={{ display: "block", color: "#334155", fontSize: 13, fontWeight: 700, marginBottom: 7 }}>Shift</label>
+          <select
+            id="scan-shift"
+            value={shiftNo}
+            onChange={(event) => setShiftNo(event.target.value)}
+            disabled={cameraOpen}
+            style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
+          >
+            <option value="">Pilih shift</option>
+            <option value="1">Shift 1</option>
+            <option value="2">Shift 2</option>
+            <option value="3">Shift 3</option>
+          </select>
+
           <label htmlFor="expected-part" style={{ display: "block", color: "#334155", fontSize: 13, fontWeight: 700, marginBottom: 7 }}>
             Part yang seharusnya
           </label>
           <select
             id="expected-part"
             value={expectedItemId}
-            onChange={(event) => { setExpectedItemId(event.target.value); scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); setScanHint(""); }}
+            onChange={(event) => { setExpectedItemId(event.target.value); scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); }}
             style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
             disabled={cameraOpen}
           >
@@ -302,7 +357,7 @@ export default function ScanPage() {
             id="expected-destination"
             list="scan-destination-options"
             value={expectedDestination}
-            onChange={(event) => { setExpectedDestination(event.target.value); scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); setScanHint(""); }}
+            onChange={(event) => { setExpectedDestination(event.target.value); scanHistoryRef.current = []; setScanCounts({ total: 0, matching: 0, mismatch: 0 }); setScanHistory([]); setScanError(""); setUnregisteredCode(null); }}
             placeholder="Pilih atau ketik tujuan, contoh: PLANT 2"
             disabled={cameraOpen}
             style={{ width: "100%", height: 44, border: "1px solid #cbd5e1", borderRadius: 9, padding: "0 12px", color: "#0f172a", background: "white", marginBottom: 18 }}
@@ -326,10 +381,10 @@ export default function ScanPage() {
             <div style={{ position: "absolute", inset: "20% 12%", border: "2px solid #22c55e", borderRadius: 12, pointerEvents: "none", boxShadow: "0 0 0 999px rgba(15,23,42,.18)" }} />
           </div>
 
-          {scanHint && <div role="status" style={{ color: "#854d0e", background: "#fefce8", border: "1px solid #fde68a", borderRadius: 9, padding: 11, marginTop: 10, fontSize: 12 }}>{scanHint}</div>}
           {cameraOpen && <div role="status" style={{ color: "#475569", background: "#f8fafc", borderRadius: 9, padding: 10, marginTop: 10, fontSize: 12 }}>Geser ke barcode berikutnya; kamera tetap memindai. Scan yang salah akan berbunyi dua kali.</div>}
           {cameraError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 10, fontSize: 12 }}>{cameraError}</div>}
           {scanError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 9, padding: 11, marginTop: 12, fontSize: 12 }}>{scanError}</div>}
+          {historySaveError && <div role="alert" style={{ color: "#b45309", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 9, padding: 11, marginTop: 12, fontSize: 12 }}>{historySaveError}</div>}
         </section>
 
         <section style={{ background: "white", borderRadius: 14, padding: 20, boxShadow: "0 1px 4px rgba(0,0,0,0.07)", minHeight: 250 }} aria-live="polite">
@@ -368,11 +423,12 @@ export default function ScanPage() {
               <div style={{ color: "#0E3B8F", fontFamily: "monospace", fontWeight: 700, marginBottom: 16 }}>{scannedProduct.partNo}</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
                 {[
-                  ["Plan", scannedProduct.plan || "—"],
-                  ["Jumlah set pada label", scannedProduct.setCount == null ? "—" : `${scannedProduct.setCount} set`],
+                  ["Jumlah set", scannedProduct.setCount == null ? "—" : `${scannedProduct.setCount} set`],
                   ["Box", scannedProduct.boxNumber ? `${scannedProduct.boxNumber} / ${scannedProduct.totalBox}` : "Label part"],
                   ["Tujuan dipilih", scannedProduct.expectedDestination || "—"],
                   ["Barcode", scannedProduct.code],
+                  ["Nama petugas", scannedProduct.operatorName],
+                  ["Shift", `Shift ${scannedProduct.shiftNo}`],
                 ].map(([label, value]) => <div key={label} style={{ background: "#f8fafc", borderRadius: 8, padding: 10, minWidth: 0 }}><div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 4 }}>{label}</div><div style={{ color: "#334155", fontSize: 12, fontWeight: 700, overflowWrap: "anywhere" }}>{value}</div></div>)}
               </div>
             </>
