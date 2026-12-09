@@ -262,9 +262,6 @@ export default function AdminLoginPage() {
           </button>
         </form>
 
-        <p style={{ textAlign: "center", color: "#94a3b8", fontSize: "12px", marginTop: "20px" }}>
-          Gunakan akun admin yang dibuat di Supabase.
-        </p>
       </div>
 
       <style>{`
