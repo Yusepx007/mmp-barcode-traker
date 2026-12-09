@@ -424,7 +424,6 @@ export default function ScanPage() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
                 {[
                   ["Jumlah set", scannedProduct.setCount == null ? "—" : `${scannedProduct.setCount} set`],
-                  ["Box", scannedProduct.boxNumber ? `${scannedProduct.boxNumber} / ${scannedProduct.totalBox}` : "Label part"],
                   ["Tujuan dipilih", scannedProduct.expectedDestination || "—"],
                   ["Barcode", scannedProduct.code],
                   ["Nama petugas", scannedProduct.operatorName],
