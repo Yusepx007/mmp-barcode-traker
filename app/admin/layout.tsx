@@ -46,9 +46,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
     try {
       const supabase = createClient();
-      void supabase.auth.getUser().then(({ data }) => verifyAdmin(data.user));
+      void supabase.auth.getUser().then(({ data, error }) => {
+        // A temporary Auth network failure is not proof that the session ended.
+        if (!active || error) return;
+        verifyAdmin(data.user);
+      }).catch(() => {
+        // Keep the current auth state; INITIAL_SESSION / auth events decide access.
+      });
       const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-        verifyAdmin(session?.user ?? null);
+        if (session?.user) {
+          verifyAdmin(session.user);
+        } else if (_event === "INITIAL_SESSION" || _event === "SIGNED_OUT") {
+          verifyAdmin(null);
+        }
       });
       return () => { active = false; subscription.unsubscribe(); };
     } catch {
