@@ -78,23 +78,41 @@ export default function ScanPage() {
   const lockedCodeRef = useRef("");
   const processingScanRef = useRef(false);
   const releaseScanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const soundQueueRef = useRef<Promise<void>>(Promise.resolve());
   const scanHistoryRef = useRef<ScannedProduct[]>([]);
   const scannedProduct = scanHistory[0] ?? null;
   const scannedDifference = scannedProduct?.matches === false
     ? getPartNoDifference(scannedProduct.expectedPartNo, scannedProduct.partNo)
     : null;
 
-  const announceMismatch = useCallback(() => {
+  const playScanFeedback = useCallback((isMatch: boolean) => {
     if (typeof window === "undefined") return;
-    navigator.vibrate?.([180, 70, 180]);
-    const playBeep = () => {
-      const sound = new Audio("/audio/barcode-scanner-error.mp3");
-      void sound.play().catch(() => {
-        // Browser sound may be muted or blocked; the red result remains visible.
-      });
-    };
-    playBeep();
-    window.setTimeout(playBeep, 360);
+    if (!isMatch) navigator.vibrate?.([180, 70, 180]);
+
+    const sounds = isMatch
+      ? ["/audio/barcode-scanner-success.mp3"]
+      : ["/audio/barcode-scanner-error.mp3", "/audio/barcode-scanner-error.mp3"];
+    soundQueueRef.current = soundQueueRef.current.then(async () => {
+      for (const source of sounds) {
+        await new Promise<void>((resolve) => {
+          const audio = new Audio(source);
+          let finished = false;
+          const finish = () => {
+            if (finished) return;
+            finished = true;
+            window.clearTimeout(timeout);
+            resolve();
+          };
+          const timeout = window.setTimeout(finish, 1500);
+          audio.addEventListener("ended", finish, { once: true });
+          audio.addEventListener("error", finish, { once: true });
+          void audio.play().catch(finish);
+        });
+        if (sounds.length > 1) await new Promise((resolve) => window.setTimeout(resolve, 130));
+      }
+    }).catch(() => {
+      // Audio feedback is optional; scan result remains visible in the UI.
+    });
   }, []);
 
   const registerScan = useCallback(async (product: Omit<ScannedProduct, "expectedPartNo" | "expectedDestination" | "operatorName" | "shiftNo" | "matches" | "scannedAt">) => {
@@ -114,7 +132,7 @@ export default function ScanPage() {
       matching: counts.matching + (matches === true ? 1 : 0),
       mismatch: counts.mismatch + (matches === false ? 1 : 0),
     }));
-    if (matches === false) announceMismatch();
+    if (matches !== null) playScanFeedback(matches);
     setHistorySaveError("");
     const { error } = await createClient().from("verification_scans").insert({
       expected_item_id: expectedItem?.id,
@@ -133,7 +151,7 @@ export default function ScanPage() {
       total_box: product.totalBox ?? null,
     });
     if (error) setHistorySaveError(`Hasil scan belum masuk laporan. Pastikan migrasi laporan verifikasi di Supabase sudah dijalankan. ${error.message}`);
-  }, [announceMismatch, expectedDestination, expectedItemId, items, operatorName, shiftNo]);
+  }, [expectedDestination, expectedItemId, items, operatorName, playScanFeedback, shiftNo]);
 
   const handleScannedCode = useCallback(async (rawValue: string) => {
     if (!rawValue.trim() || scanning) return;
@@ -182,7 +200,7 @@ export default function ScanPage() {
         ?? items.find((candidate) => candidate.partNo.replace(/\s/g, "").toUpperCase() === code);
       if (!item) {
         setUnregisteredCode(code);
-        announceMismatch();
+        playScanFeedback(false);
         const expectedItem = items.find((candidate) => candidate.id === expectedItemId);
         const { error } = await createClient().from("verification_scans").insert({
           expected_item_id: expectedItem?.id,
@@ -215,7 +233,7 @@ export default function ScanPage() {
     } finally {
       setScanning(false);
     }
-  }, [announceMismatch, expectedDestination, expectedItemId, items, operatorName, registerScan, scanning, shiftNo]);
+  }, [expectedDestination, expectedItemId, items, operatorName, playScanFeedback, registerScan, scanning, shiftNo]);
 
   const stopCamera = useCallback(() => {
     cameraControlsRef.current?.stop();
